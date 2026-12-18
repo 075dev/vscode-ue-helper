@@ -24,6 +24,7 @@
 
 import type { Config } from '@core/config';
 import type { Logger } from '@core/logger';
+import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import type { DetectionHandles } from '@detection';
 import type { WorkspaceState } from '@core/workspace';
 import type { ClangdOps } from '@clangd/clangdOps';
@@ -54,6 +55,21 @@ export interface MCPTool {
     properties: Record<string, unknown>;
     required?: string[];
   };
+  /**
+   * [MCP annotations] 供客户端判断"能不能调 / 该不该先问用户"的语义提示。
+   * 仅写语义确定的 hint（readOnly / destructive / idempotent），不确定的一律省略。
+   */
+  annotations?: ToolAnnotations;
+  /**
+   * [MCP outputSchema] 结构化输出契约。仅同步读工具（ue_status / ue_get_build_errors）
+   * 声明：它们的返回由本模块同步构造，形状可控；命令型工具返回的是 Envelope，
+   * 形状随命令实现变化，不在此处硬编码。
+   */
+  outputSchema?: {
+    type: 'object';
+    properties: Record<string, unknown>;
+    required?: string[];
+  };
 }
 
 export const MCP_TOOLS: MCPTool[] = [
@@ -78,6 +94,8 @@ export const MCP_TOOLS: MCPTool[] = [
         },
       },
     },
+    // [MCP annotations] 写操作：跑 UBT 实际编译/链接，不改源码；每次都要真实执行 → 不标幂等。
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
     // [借鉴 engine-link / UE Build Bridge] 独立的 rebuild / clean 工具名 ——
@@ -85,11 +103,15 @@ export const MCP_TOOLS: MCPTool[] = [
     name: 'ue_rebuild',
     description: 'Rebuild the UE project (Clean + Build via UBT -Rebuild).',
     inputSchema: { type: 'object', properties: {} },
+    // [MCP annotations] 破坏性：先删 Intermediate/Binaries 再全量重建。
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
   {
     name: 'ue_clean',
     description: 'Clean UE project intermediates via UBT -Clean.',
     inputSchema: { type: 'object', properties: {} },
+    // [MCP annotations] 破坏性：删除构建中间产物。
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
   {
     // [借鉴 engine-link / UE Build Bridge 的 get_build_errors] AI 闭环的读取端：
@@ -99,31 +121,123 @@ export const MCP_TOOLS: MCPTool[] = [
       'Get the last build result: structured MSVC/UBT diagnostics (file, line, code, message), ' +
       'error/warning totals, and files with errors. Returns hasResult=false if no build has run yet.',
     inputSchema: { type: 'object', properties: {} },
+    // [MCP annotations] 只读：读进程内构建快照，无副作用；重复调用结果稳定。
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    // [MCP outputSchema] 三个互斥分支：build-in-progress / no-build / 真实结果。
+    outputSchema: {
+      type: 'object',
+      properties: {
+        ok: { type: 'boolean', description: 'Tool-call level success flag (always true here).' },
+        hasResult: { type: 'boolean', description: 'false when no finished build is available.' },
+        buildId: {
+          type: 'string',
+          description: 'Build id this response refers to (also inside build.buildId).',
+        },
+        reason: {
+          type: 'string',
+          enum: ['build-in-progress', 'no-build'],
+          description: 'Present only when hasResult=false.',
+        },
+        note: { type: 'string', description: 'Human-readable hint for the agent.' },
+        build: {
+          type: 'object',
+          description: 'Present only when hasResult=true.',
+          properties: {
+            buildId: { type: 'string' },
+            startedAtIso: { type: 'string' },
+            mode: { type: 'string', enum: ['build', 'rebuild', 'clean'] },
+            module: { type: 'string' },
+            ok: { type: 'boolean', description: 'Whether the build itself succeeded.' },
+            cancelled: { type: 'boolean' },
+            exitCode: { type: ['integer', 'null'] },
+            durationMs: { type: 'number' },
+            finishedAtIso: { type: 'string' },
+            error: { type: 'string' },
+            totals: {
+              type: 'object',
+              properties: {
+                errors: { type: 'integer' },
+                warnings: { type: 'integer' },
+                notes: { type: 'integer' },
+              },
+              required: ['errors', 'warnings', 'notes'],
+            },
+            errorCount: { type: 'integer' },
+            warningCount: { type: 'integer' },
+            filesWithErrors: { type: 'array', items: { type: 'string' } },
+            diagnostics: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  file: { type: 'string' },
+                  line: { type: 'integer' },
+                  column: { type: 'integer' },
+                  severity: { type: 'string', enum: ['error', 'warning', 'note'] },
+                  code: { type: 'string' },
+                  message: { type: 'string' },
+                  raw: { type: 'string' },
+                },
+                required: ['file', 'line', 'severity', 'code', 'message'],
+              },
+            },
+            diagnosticsTruncated: { type: 'boolean' },
+          },
+          required: ['buildId', 'ok', 'totals', 'errorCount', 'warningCount', 'filesWithErrors'],
+        },
+      },
+      required: ['ok', 'hasResult'],
+    },
   },
   {
     name: 'ue_launch_editor',
     description: 'Launch the Unreal Editor for the selected .uproject.',
     inputSchema: { type: 'object', properties: {} },
+    // [MCP annotations] 写操作：启动外部编辑器进程，不改源码。
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
     name: 'ue_live_coding',
     description: 'Trigger Live Coding hot-reload (Windows only).',
     inputSchema: { type: 'object', properties: {} },
+    // [MCP annotations] 写操作：编译并热重载模块，不改源码。
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
     name: 'ue_generate_compile_commands',
     description: 'Generate compile_commands.json via UBT -ProjectFiles.',
     inputSchema: { type: 'object', properties: {} },
+    // [MCP annotations] 写操作：重生成编译数据库并刷新补全辅助文件，不改源码。
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
     name: 'ue_show_project_info',
     description: 'Show detected project / engine info.',
     inputSchema: { type: 'object', properties: {} },
+    // [MCP annotations] 只读：仅把检测结果写日志/输出面板，不改工作区状态。
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   {
     name: 'ue_set_system_includes',
     description: 'Set system includes for Windows MSVC + Windows SDK.',
     inputSchema: { type: 'object', properties: {} },
+    // [MCP annotations] 写操作：重写 .clangd 的 Add flags；同参数重复执行收敛到同一状态。
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   {
     // [借鉴 unreal-engine-mcp 的 ue_status] 工具名沿用社区事实标准,AI 代理按名字
@@ -136,6 +250,83 @@ export const MCP_TOOLS: MCPTool[] = [
       'toolchain, response-file compile commands, UHT generated headers). Call this before ' +
       'generating compile commands so the toolchain choice matches the engine version.',
     inputSchema: { type: 'object', properties: {} },
+    // [MCP annotations] 只读：全部取自进程内已注入的 detection/workspace/config。
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    // [MCP outputSchema] 与 callTool('ue_status') 同步构造的返回一致。
+    outputSchema: {
+      type: 'object',
+      properties: {
+        ok: { type: 'boolean', description: 'Tool-call level success flag.' },
+        project: {
+          type: ['object', 'null'],
+          description: 'null when no .uproject is selected/detected.',
+          properties: {
+            name: { type: 'string' },
+            path: { type: 'string' },
+          },
+          required: ['name', 'path'],
+        },
+        engine: {
+          type: ['object', 'null'],
+          description: 'null when no Unreal Engine installation is detected.',
+          properties: {
+            version: { type: 'string' },
+            path: { type: 'string' },
+          },
+          required: ['version', 'path'],
+        },
+        build: {
+          type: 'object',
+          properties: {
+            configuration: { type: 'string' },
+            target: { type: 'string' },
+            platform: { type: 'string' },
+          },
+          required: ['configuration', 'target', 'platform'],
+        },
+        capabilities: {
+          type: 'object',
+          description: 'UE-version capability matrix (buildUeCapabilityReport).',
+          properties: {
+            version: { type: ['string', 'null'] },
+            major: { type: ['integer', 'null'] },
+            minor: { type: ['integer', 'null'] },
+            minimumSupported: { type: 'string' },
+            supported: { type: 'boolean' },
+            recommendedClangd: { type: ['string', 'null'] },
+            capabilities: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  title: { type: 'string' },
+                  supported: { type: 'boolean' },
+                  since: { type: 'string' },
+                  detail: { type: 'string' },
+                },
+                required: ['id', 'title', 'supported', 'since', 'detail'],
+              },
+            },
+          },
+          required: [
+            'version',
+            'major',
+            'minor',
+            'minimumSupported',
+            'supported',
+            'recommendedClangd',
+            'capabilities',
+          ],
+        },
+      },
+      required: ['ok', 'project', 'engine', 'build', 'capabilities'],
+    },
   },
 ];
 
@@ -162,7 +353,9 @@ let _ctx: MCPContext | null = null;
  * MCP 的 dispatch 是 fire-and-forget —— resolve 出来的错误信封必须被识别出来
  * 并记日志，否则失败在 MCP 侧完全静默。
  */
-function isErrEnvelope(value: unknown): value is { ok: false; error: { code: string; message: string } } {
+function isErrEnvelope(
+  value: unknown,
+): value is { ok: false; error: { code: string; message: string } } {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
@@ -262,9 +455,7 @@ export function callToolResult(name: string, args: Record<string, unknown>): Too
     void p.then(
       (value) => {
         if (isErrEnvelope(value)) {
-          logger.error(
-            `[mcp] tool ${label} failed: ${value.error.code}: ${value.error.message}`,
-          );
+          logger.error(`[mcp] tool ${label} failed: ${value.error.code}: ${value.error.message}`);
         }
       },
       (err) => {
