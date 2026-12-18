@@ -42,7 +42,10 @@ const mockReadCompileCommands = vi.fn<
 >();
 const mockComputeMissingEntries = vi.fn<
   [entries: CompileCommandEntry[], projectDir: string, logger?: Logger],
-  Promise<{ result: { added: string[]; missing: string[]; scanned: number; roots: string[] }; entries: CompileCommandEntry[] }>
+  Promise<{
+    result: { added: string[]; missing: string[]; scanned: number; roots: string[] };
+    entries: CompileCommandEntry[];
+  }>
 >();
 const mockBuildHelperEntry = vi.fn<
   [entries: CompileCommandEntry[], helperPath: string],
@@ -52,6 +55,10 @@ const mockWriteCompileCommandsAtomic = vi.fn<
   [jsonPath: string, entries: readonly CompileCommandEntry[]],
   Promise<void>
 >();
+// [WorkspaceBackup 接入] snapshot / restore 的顺序与容错断言
+const mockBackupSnapshot = vi.fn<[], Promise<void>>();
+const mockBackupRestore = vi.fn<[], Promise<void>>();
+const mockBackupCtor = vi.fn<[projectPath: string, logger?: Logger], void>();
 
 vi.mock('@clangd', () => ({
   generateCompileCommands: () => mockGenerateCompileCommands(),
@@ -80,6 +87,18 @@ vi.mock('@clangd', () => ({
       'C:\\UEProjects\\MyGame',
       projectPath.replace(/\.uproject$/, ''),
     ),
+  // [WorkspaceBackup 接入] 生成路径的 .code-workspace 保护
+  WorkspaceBackup: class {
+    constructor(projectPath: string, logger?: Logger) {
+      mockBackupCtor(projectPath, logger);
+    }
+    snapshot(): Promise<void> {
+      return mockBackupSnapshot();
+    }
+    restore(): Promise<void> {
+      return mockBackupRestore();
+    }
+  },
 }));
 
 // ---- Mock @ui/quickPicks 模块 ----
@@ -563,5 +582,153 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
 
     expect(env).toMatchObject({ ok: false, error: { code: 'UBT_NOT_FOUND' } });
     expect(mockGenerateCompileCommands).not.toHaveBeenCalled();
+  });
+});
+
+/* ================================================================ */
+/*  [WorkspaceBackup 接入] UBT GenerateClangDatabase 会重写            */
+/*  .code-workspace —— 生成前 snapshot、生成后 restore（含失败路径）    */
+/* ================================================================ */
+
+describe('executeGenerateCompileCommands workspace 备份', () => {
+  const PROJECT_PATH = 'C:\\UEProjects\\MyGame\\MyGame.uproject';
+  const JSON_PATH = 'C:\\UEProjects\\MyGame\\.vscode\\compile_commands.json';
+  const LINK_PATH = 'C:\\UEProjects\\MyGame\\.vscode\\vscodeuehelper\\compile_commands.json';
+  const ENGINE_PATH = 'C:\\UE_5.4';
+
+  let logger: Logger;
+  let config: Config;
+  let detection: DetectionHandles;
+  let workspace: WorkspaceState;
+  /** 单独持有 warn 引用 —— 避免 unbound-method 告警 */
+  let warnSpy: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    config = { configuration: 'Development', autoBackupWorkspace: true } as unknown as Config;
+    warnSpy = vi.fn();
+    logger = {
+      info: vi.fn(),
+      warn: warnSpy,
+      error: vi.fn(),
+      debug: vi.fn(),
+    } as unknown as Logger;
+    detection = {
+      workspaceContext: {
+        getSelectedProject: vi.fn().mockReturnValue(PROJECT_PATH),
+        getSelectedEngine: vi.fn().mockReturnValue(ENGINE_PATH),
+        setProject: vi.fn(),
+        setEngine: vi.fn(),
+      },
+      ready: Promise.resolve({
+        projects: [{ path: PROJECT_PATH, name: 'MyGame' }],
+        engines: [{ path: ENGINE_PATH, version: '5.4' }],
+        workspaceFile: 'C:\\UEProjects\\MyGame\\MyGame.code-workspace',
+        workspaceRoot: 'C:\\UEProjects\\MyGame',
+        workspaceFolders: [],
+        projectFolder: null,
+        engineFolder: null,
+      }),
+    } as unknown as DetectionHandles;
+    workspace = {
+      resolveSelectedProject: () => undefined,
+      resolveSelectedEngine: () => undefined,
+    } as unknown as WorkspaceState;
+
+    mockGenerateCompileCommands.mockResolvedValue(JSON_PATH);
+    mockLinkToWorkspaceRoot.mockResolvedValue(LINK_PATH);
+    mockCreateCompletionFiles.mockResolvedValue([]);
+    mockStartModifyRsp.mockResolvedValue({ replaced: 0, unchanged: 0 });
+    mockReadCompileCommands.mockResolvedValue([
+      { directory: 'C:\\UEProjects\\MyGame', file: 'C:\\UEProjects\\MyGame\\Source\\A.cpp' },
+    ]);
+    mockComputeMissingEntries.mockImplementation((entries) =>
+      Promise.resolve({
+        result: { added: [], missing: [], scanned: 0, roots: [] },
+        entries,
+      }),
+    );
+    mockBuildHelperEntry.mockImplementation((entries) => [...entries]);
+    mockWriteCompileCommandsAtomic.mockResolvedValue(undefined);
+    mockPickProject.mockResolvedValue({
+      path: PROJECT_PATH,
+      name: 'MyGame',
+      engineVersion: '5.4',
+    });
+    mockPickEngine.mockResolvedValue({ path: ENGINE_PATH, version: '5.4' });
+
+    mockBackupSnapshot.mockResolvedValue(undefined);
+    mockBackupRestore.mockResolvedValue(undefined);
+  });
+
+  it('生成前 snapshot、生成后 restore（顺序 snapshot → generate → restore）', async () => {
+    const order: string[] = [];
+    mockBackupSnapshot.mockImplementation(() => {
+      order.push('snapshot');
+      return Promise.resolve();
+    });
+    mockBackupRestore.mockImplementation(() => {
+      order.push('restore');
+      return Promise.resolve();
+    });
+    mockGenerateCompileCommands.mockImplementation(() => {
+      order.push('generate');
+      return Promise.resolve(JSON_PATH);
+    });
+
+    const env = await executeGenerateCompileCommands(config, logger, detection, workspace);
+
+    expect(order).toEqual(['snapshot', 'generate', 'restore']);
+    expect(mockBackupCtor).toHaveBeenCalledWith(PROJECT_PATH, logger);
+    expect(env).toMatchObject({ ok: true, data: { linkPath: LINK_PATH } });
+  });
+
+  it('生成抛错时仍 restore（失败路径不遗漏）', async () => {
+    mockGenerateCompileCommands.mockRejectedValue(new Error('UBT exploded'));
+
+    const env = await executeGenerateCompileCommands(config, logger, detection, workspace);
+
+    expect(mockBackupSnapshot).toHaveBeenCalledTimes(1);
+    expect(mockBackupRestore).toHaveBeenCalledTimes(1);
+    expect(env).toMatchObject({ ok: false, error: { code: 'BUILD_FAILED' } });
+  });
+
+  it('snapshot 失败只 warn，不阻断生成与 restore', async () => {
+    const err = new Error('EACCES');
+    mockBackupSnapshot.mockRejectedValue(err);
+
+    const env = await executeGenerateCompileCommands(config, logger, detection, workspace);
+
+    expect(mockGenerateCompileCommands).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[generateCompileCommands] workspace snapshot failed (continuing):',
+      err,
+    );
+    expect(mockBackupRestore).toHaveBeenCalledTimes(1);
+    expect(env.ok).toBe(true);
+  });
+
+  it('restore 失败只 warn，成功 envelope 不受影响', async () => {
+    const err = new Error('EBUSY');
+    mockBackupRestore.mockRejectedValue(err);
+
+    const env = await executeGenerateCompileCommands(config, logger, detection, workspace);
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[generateCompileCommands] workspace restore failed:',
+      err,
+    );
+    expect(env).toMatchObject({ ok: true, data: { linkPath: LINK_PATH } });
+  });
+
+  it('autoBackupWorkspace=false → 不创建备份（无 snapshot / restore）', async () => {
+    config = { configuration: 'Development', autoBackupWorkspace: false } as unknown as Config;
+
+    const env = await executeGenerateCompileCommands(config, logger, detection, workspace);
+
+    expect(mockBackupCtor).not.toHaveBeenCalled();
+    expect(mockBackupSnapshot).not.toHaveBeenCalled();
+    expect(mockBackupRestore).not.toHaveBeenCalled();
+    expect(env.ok).toBe(true);
   });
 });
