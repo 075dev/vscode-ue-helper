@@ -40,6 +40,8 @@ describe('executeLaunchEditor(envelope 对齐)', () => {
     target: 'Editor',
     platform: 'Win64',
     configuration: 'Development',
+    // [launchEditor.extraArgs] 默认空数组 = 透传空参数，与改前行为一致
+    launchEditorExtraArgs: [],
   } as unknown as Config;
   const logger = {
     info: vi.fn(),
@@ -75,6 +77,24 @@ describe('executeLaunchEditor(envelope 对齐)', () => {
       engineRoot: 'E:/UE_5.3',
       platform: 'Win64',
       projectPath: 'D:/MyGame/MyGame.uproject',
+      extraArgs: [],
+    });
+  });
+
+  it('[launchEditor.extraArgs] 逐项透传给 launch（不拆分、不改顺序）', async () => {
+    const withExtras = {
+      ...config,
+      launchEditorExtraArgs: ['-game', '-ExecCmds=stat fps'],
+    } as unknown as Config;
+
+    const env = await executeLaunchEditor(withExtras, logger, detection, workspace);
+
+    expect(env).toMatchObject({ ok: true });
+    expect(mockLaunch).toHaveBeenCalledWith({
+      engineRoot: 'E:/UE_5.3',
+      platform: 'Win64',
+      projectPath: 'D:/MyGame/MyGame.uproject',
+      extraArgs: ['-game', '-ExecCmds=stat fps'],
     });
   });
 

@@ -3,6 +3,8 @@
   "config.configuration.desc": "构建配置。",
   "config.target.desc": "构建目标。",
   "config.platform.desc": "目标平台。",
+  "config.build.extraArgs.desc": "（高级）追加到 UBT 命令行末尾的额外参数。数组每个元素就是一个参数——不按空格拆分；含空格的元素会自动加引号。不会暴露给 MCP 工具。",
+  "config.launchEditor.extraArgs.desc": "（高级）追加到 UnrealEditor.exe 命令行的额外参数（例如 -game、-windowed）。数组每个元素就是一个参数——不按空格拆分。",
   "config.clangdPath.desc": "clangd 二进制路径。留空 = 自动检测。",
   "config.autoBackupWorkspace.desc": "自动备份并恢复 .code-workspace,防止 UBT 刷新覆盖。",
   "config.editorAwareBuild.desc": "构建前检测 Unreal Editor 是否运行,建议改用 Live Coding(避免 DLL 锁定错误)。",

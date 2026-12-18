@@ -145,6 +145,8 @@ describe('executeBuild', () => {
     target: 'Editor',
     platform: 'Win64',
     configuration: 'Development',
+    // [build.extraArgs] 默认空数组 = 参数与改前完全一致
+    buildExtraArgs: [],
   } as unknown as Config;
   const logger = {
     info: vi.fn(),
@@ -326,6 +328,7 @@ describe('executeBuild', () => {
     platform: 'Win64',
     configuration: 'Development',
     editorAwareBuild: true,
+    buildExtraArgs: [],
   } as unknown as Config;
 
   it('编辑器运行中 + 选 Live Coding → 转发 Live Coding,不跑构建', async () => {
@@ -442,9 +445,7 @@ describe('executeBuild', () => {
     );
 
     // UBTArgs 透传 module
-    expect(mockBuildUBTCommand).toHaveBeenCalledWith(
-      expect.objectContaining({ module: 'Foo' }),
-    );
+    expect(mockBuildUBTCommand).toHaveBeenCalledWith(expect.objectContaining({ module: 'Foo' }));
     // envelope data 对齐契约 BuildResult.module
     expect(env).toMatchObject({ ok: true, data: { mode: 'build', module: 'Foo', exitCode: 0 } });
     // 成功通知注明模块名,避免与全量构建提示混淆
@@ -638,6 +639,77 @@ describe('executeBuild', () => {
     await executeBuild('build', config, logger, detection, workspace);
 
     expect(getInProgressBuildId()).toBeNull();
+  });
+
+  // ===== [build.extraArgs] 高级设置：追加到 UBT 参数末尾 =====
+
+  /** 与 mockBuildUBTCommand 默认返回一致的基线参数（每次返回新数组，避免跨测试污染） */
+  function baseUbtArgs(): string[] {
+    return [
+      'MyGameEditor',
+      'Win64',
+      'Development',
+      '-Project="D:/fake/MyGame/MyGame.uproject"',
+      '-waitmutex',
+    ];
+  }
+
+  it('[build.extraArgs] 追加到参数末尾且既有顺序不变', async () => {
+    mockRunBuild.mockResolvedValue(buildResult(0, false));
+    mockBuildUBTCommand.mockReturnValueOnce({
+      file: 'D:/UE_5.2/Engine/Build/BatchFiles/RunUBT.bat',
+      args: baseUbtArgs(),
+    });
+    const cfg = {
+      target: 'Editor',
+      platform: 'Win64',
+      configuration: 'Development',
+      buildExtraArgs: ['-NoHotReload', '-Progress'],
+    } as unknown as Config;
+
+    await executeBuild('build', cfg, logger, detection, workspace);
+
+    const cmd = mockRunBuild.mock.calls[0]?.[0] as { args: string[] };
+    expect(cmd.args).toEqual([...baseUbtArgs(), '-NoHotReload', '-Progress']);
+  });
+
+  it('[build.extraArgs] 含空白的元素补引号（每个元素仍是一个参数）', async () => {
+    mockRunBuild.mockResolvedValue(buildResult(0, false));
+    mockBuildUBTCommand.mockReturnValueOnce({
+      file: 'D:/UE_5.2/Engine/Build/BatchFiles/RunUBT.bat',
+      args: baseUbtArgs(),
+    });
+    const cfg = {
+      target: 'Editor',
+      platform: 'Win64',
+      configuration: 'Development',
+      // 第二个元素用户已自行整体加引号 → 保持原样，不再重复包裹
+      buildExtraArgs: ['-ExecCmds=stat fps', '-map="A B"'],
+    } as unknown as Config;
+
+    await executeBuild('build', cfg, logger, detection, workspace);
+
+    const cmd = mockRunBuild.mock.calls[0]?.[0] as { args: string[] };
+    expect(cmd.args.slice(-2)).toEqual(['"-ExecCmds=stat fps"', '-map="A B"']);
+  });
+
+  it('[build.extraArgs] 空数组为 no-op（参数与改前逐项一致）', async () => {
+    mockRunBuild.mockResolvedValue(buildResult(0, false));
+    mockBuildUBTCommand.mockReturnValueOnce({
+      file: 'D:/UE_5.2/Engine/Build/BatchFiles/RunUBT.bat',
+      args: baseUbtArgs(),
+    });
+    const cfg = {
+      target: 'Editor',
+      platform: 'Win64',
+      configuration: 'Development',
+      buildExtraArgs: [],
+    } as unknown as Config;
+
+    await executeBuild('build', cfg, logger, detection, workspace);
+
+    const cmd = mockRunBuild.mock.calls[0]?.[0] as { args: string[] };
+    expect(cmd.args).toEqual(baseUbtArgs());
   });
 });
 

@@ -397,6 +397,22 @@
           "default": "Win64",
           "description": "%config.platform.desc%"
         },
+        "vscodeUEHelper.build.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "%config.build.extraArgs.desc%"
+        },
+        "vscodeUEHelper.launchEditor.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "%config.launchEditor.extraArgs.desc%"
+        },
         "vscodeUEHelper.clangdPath": {
           "type": "string",
           "description": "%config.clangdPath.desc%"

@@ -83,6 +83,22 @@ function moduleFieldsFor(mode: Mode, module?: string): { module?: string } {
 }
 
 /**
+ * [build.extraArgs] 把单个额外参数拼进 cmd.exe 命令行前的引号处理。
+ *
+ * runBuild 对 .bat 走 `windowsVerbatimArguments`，把 args 用空格拼成一条命令
+ * （见 buildRunner），因此含空白的参数不主动加引号就会被 cmd 拆成多个 token。
+ * 参数里只要出现 `"` 就视为用户已自行控制引号（如 `-map="A B"`、`-Project="…"`
+ * 这类 UBT 风格），原样保留 —— 再包一层会变成 `"-map="A B""`，cmd 解析更不可控。
+ * 每个元素仍是一个参数 —— 不按空格拆分。
+ */
+function quoteExtraArg(arg: string): string {
+  if (!/\s/.test(arg) || arg.includes('"')) {
+    return arg;
+  }
+  return `"${arg}"`;
+}
+
+/**
  * [D8] 早退收口用的失败快照。
  *
  * 构建命令的每个早退分支(没选到项目 / 没选到引擎 / 并发守卫 / 用户取消)
@@ -328,6 +344,13 @@ async function executeBuildInner(
     cmd.args.push('-Clean');
   }
 
+  // [build.extraArgs] 高级设置：追加到 UBT 参数末尾（既有参数顺序不变）。
+  // 每个元素即一个参数 —— 变量里不按空格拆分；含空白时按现有 cmd.exe
+  // 拼串方式补引号（见 quoteExtraArg）。空数组 = no-op。
+  for (const extra of config.buildExtraArgs) {
+    cmd.args.push(quoteExtraArg(extra));
+  }
+
   const titleMap: Record<Mode, string> = {
     build: 'Building UE project',
     rebuild: 'Rebuilding UE project',
@@ -474,9 +497,7 @@ async function executeBuildInner(
 
     // [Wave2 envelope 对齐] 结果分支同时产出契约 envelope;UI 弹窗/状态栏行为保持原样
     // [add-002] 带 module 时结果文案注明模块名,避免与全量构建的提示混淆
-    const resultLabel = effectiveModule
-      ? `Module build (${effectiveModule})`
-      : titleMap[mode];
+    const resultLabel = effectiveModule ? `Module build (${effectiveModule})` : titleMap[mode];
     let env: BuildEnvelope;
     if (result?.cancelled) {
       // [F2-1] 用户取消构建:显示中性提示,不弹"构建失败"警告

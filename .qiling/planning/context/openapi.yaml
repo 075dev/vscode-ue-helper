@@ -1,6 +1,6 @@
 # OpenAPI 3.1 契约 —— vscode-ue-helper 插件能力全景(阶段 1)
 #
-# 定位:spec-as-is —— 把既有 27 个 VSCode 命令 + 9 个 MCP 工具规格化为机器可验证契约。
+# 定位:spec-as-is —— 把既有 28 个 VSCode 命令 + 10 个 MCP 工具规格化为机器可验证契约。
 # 传输说明:VSCode 命令与 MCP(JSON-RPC over stdio)都不是 HTTP;本契约的
 # POST /commands/* 与 POST /mcp/tools/* 是**逻辑 RPC 模型**,servers 条目仅为占位。
 # 语义对齐源:src/commands/index.ts(registerCommand 注册表)、src/mcp/tools.ts(callTool 分发)。
@@ -8,12 +8,12 @@
 openapi: 3.1.0
 info:
   title: vscode-ue-helper 插件能力契约
-  version: 0.2.0
+  version: 0.2.1
   description: |
     UE C++ 开发的 VSCode 全能插件:UBT 构建、Live Coding 热重载、clangd 智能感知、
     项目诊断与可选 MCP AI agent 集成。
 
-    本契约覆盖全部存量能力(27 个 VSCode 命令 + 9 个 MCP 工具),作为阶段 1
+    本契约覆盖全部存量能力(28 个 VSCode 命令 + 10 个 MCP 工具),作为阶段 1
     构建/验证/评审的单一可信源。命令通过 VSCode command palette / UI 触发;
     MCP 工具由 AI agent 通过 MCP 服务器调用,与命令共享同一执行层(executeXxx)。
   contact:
@@ -129,6 +129,16 @@ paths:
       tags: [Commands]
       operationId: vscodeUEHelper.diagnoseProject
       summary: 项目环境诊断(引擎路径/工具链/配置完整性)
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '500': { $ref: '#/components/responses/OpFailed' }
+
+  /commands/clearClangdIndex:
+    post:
+      tags: [Commands]
+      operationId: vscodeUEHelper.clearClangdIndex
+      summary: 清理 clangd 索引缓存(.cache/clangd/index)
+      description: 纯本地维护命令,删除索引目录后由 clangd 重新建立;返回统一 envelope。
       responses:
         '200': { $ref: '#/components/responses/Ok' }
         '500': { $ref: '#/components/responses/OpFailed' }
@@ -694,8 +704,8 @@ components:
 # ============================================================
 # Clarifications(用户显式指令,2026-09-19)
 # ============================================================
-# - Q: 本阶段契约化范围? → A: 插件能力全景(27 命令 + 9 MCP 工具一次性全覆盖)
-# - Q: 27 个命令在契约中如何建模? → A: RPC 式统一端点,每命令一个显式路径 /commands/{短名}
+# - Q: 本阶段契约化范围? → A: 插件能力全景(28 命令 + 10 MCP 工具一次性全覆盖)
+# - Q: 28 个命令在契约中如何建模? → A: RPC 式统一端点,每命令一个显式路径 /commands/{短名}
 # - Q: 构建类长任务(分钟级)契约语义? → A: 如实同步描述(响应含退出码与摘要),不引入异步任务模型
 # - Q: 是否建立项目宪法? → A: 建立(.planning/context/constitution.md)
 #

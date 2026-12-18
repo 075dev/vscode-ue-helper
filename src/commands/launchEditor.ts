@@ -65,6 +65,8 @@ export async function executeLaunchEditor(
       engineRoot: engine.path,
       platform: config.platform,
       projectPath: project.path,
+      // [launchEditor.extraArgs] 高级设置：空数组 = 与改前完全一致（no-op）。
+      extraArgs: [...config.launchEditorExtraArgs],
     });
     void vscode.window.showInformationMessage(t('launchEditor.launched', { 0: project.name }));
     return okEnvelope(undefined, t('launchEditor.launched', { 0: project.name }));

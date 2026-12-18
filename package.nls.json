@@ -3,6 +3,8 @@
   "config.configuration.desc": "Build configuration.",
   "config.target.desc": "Build target.",
   "config.platform.desc": "Target platform.",
+  "config.build.extraArgs.desc": "(Advanced) Extra arguments appended to the end of the UBT command line. Each array element is one argument — it is not split on spaces, and elements containing spaces are quoted automatically. Deliberately not exposed to MCP tools.",
+  "config.launchEditor.extraArgs.desc": "(Advanced) Extra arguments appended to the UnrealEditor.exe command line (e.g. -game, -windowed). Each array element is one argument — it is not split on spaces.",
   "config.clangdPath.desc": "Path to clangd binary. Empty = auto-detect.",
   "config.autoBackupWorkspace.desc": "Auto-backup and restore .code-workspace against UBT refresh.",
   "config.editorAwareBuild.desc": "Before a build, detect a running Unreal Editor and suggest Live Coding instead (avoids DLL lock errors).",

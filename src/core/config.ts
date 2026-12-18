@@ -119,6 +119,38 @@ export class Config {
     return this.root.get<BuildPlatform>('platform') ?? 'Win64';
   }
 
+  /**
+   * 追加到 UBT 命令行末尾的额外参数（高级设置，默认空数组）。
+   *
+   * 每个元素就是**一个参数** —— 不按空格拆分（`['-ExecCmds=stat fps']` 仍是一个
+   * 参数，含空格时的引号由命令层在拼 cmd.exe 命令行时补）。配置是用户可手改的
+   * JSON，因此这里做类型过滤 + trim + 丢空串，避免把非字符串带进 spawn。
+   *
+   * MCP 工具**不暴露**该入口（避免 agent 注入任意 UBT 参数）。
+   */
+  get buildExtraArgs(): readonly string[] {
+    return this.readStringList('build.extraArgs');
+  }
+
+  /** 启动 Unreal Editor 时追加的额外参数（高级设置），语义同 buildExtraArgs。 */
+  get launchEditorExtraArgs(): readonly string[] {
+    return this.readStringList('launchEditor.extraArgs');
+  }
+
+  /**
+   * 读取「字符串数组」设置：非数组 → 空数组；非字符串项丢弃；逐项 trim 后丢空串。
+   */
+  private readStringList(key: string): string[] {
+    const raw = this.root.get<unknown>(key);
+    if (!Array.isArray(raw)) {
+      return [];
+    }
+    return raw
+      .filter((v): v is string => typeof v === 'string')
+      .map((v) => v.trim())
+      .filter((v) => v.length > 0);
+  }
+
   /** clangd.exe 完整路径。空 = 自动检测（PATH / 默认 LLVM 路径） */
   get clangdPath(): string | undefined {
     const v = this.root.get<string>('clangdPath');
