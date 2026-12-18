@@ -51,13 +51,7 @@ vi.mock('@commands/showProjectInfo', () => ({
 // 测试主体 import (hoist 之后)
 // ============================================================
 
-import {
-  MCP_TOOLS,
-  callTool,
-  callToolResultAsync,
-  setMCPContext,
-  getMCPContext,
-} from '@mcp/tools';
+import { MCP_TOOLS, callTool, callToolResultAsync, setMCPContext, getMCPContext } from '@mcp/tools';
 import {
   rememberBuildSnapshot,
   resetLastBuildSnapshot,
@@ -219,6 +213,121 @@ describe('MCP tools', () => {
     expect(props.module?.enum).toBeUndefined();
   });
 
+  // ============================================================
+  // [MCP annotations / outputSchema]
+  // ============================================================
+
+  it('工具名唯一', () => {
+    const names = MCP_TOOLS.map((t) => t.name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('只读工具标注 readOnlyHint=true 且 destructiveHint=false', () => {
+    for (const name of ['ue_status', 'ue_get_build_errors', 'ue_show_project_info']) {
+      const tool = MCP_TOOLS.find((t) => t.name === name);
+      expect(tool?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    }
+  });
+
+  it('破坏性工具（clean / rebuild）标注 destructiveHint=true 且非只读', () => {
+    for (const name of ['ue_clean', 'ue_rebuild']) {
+      const tool = MCP_TOOLS.find((t) => t.name === name);
+      expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    }
+  });
+
+  it('写操作但不破坏源码的工具：readOnlyHint=false 且 destructiveHint=false', () => {
+    for (const name of [
+      'ue_build',
+      'ue_launch_editor',
+      'ue_live_coding',
+      'ue_generate_compile_commands',
+      'ue_set_system_includes',
+    ]) {
+      const tool = MCP_TOOLS.find((t) => t.name === name);
+      expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    }
+  });
+
+  it('所有工具都声明 annotations；idempotentHint 只在语义确定处出现', () => {
+    for (const tool of MCP_TOOLS) {
+      expect(tool.annotations).toBeDefined();
+    }
+    // 只读工具与「同参数收敛到同一状态」的 set_system_includes 才标幂等
+    const idempotent = MCP_TOOLS.filter((t) => t.annotations?.idempotentHint === true)
+      .map((t) => t.name)
+      .sort();
+    expect(idempotent).toEqual([
+      'ue_get_build_errors',
+      'ue_set_system_includes',
+      'ue_show_project_info',
+      'ue_status',
+    ]);
+    // build / rebuild / clean 每次都真实执行 → 不写该 hint（不瞎标）
+    for (const name of ['ue_build', 'ue_rebuild', 'ue_clean']) {
+      expect(MCP_TOOLS.find((t) => t.name === name)?.annotations?.idempotentHint).toBeUndefined();
+    }
+  });
+
+  it('只有同步读工具声明 outputSchema，且顶层为 object', () => {
+    const withSchema = MCP_TOOLS.filter((t) => t.outputSchema !== undefined)
+      .map((t) => t.name)
+      .sort();
+    expect(withSchema).toEqual(['ue_get_build_errors', 'ue_status']);
+    for (const name of withSchema) {
+      const tool = MCP_TOOLS.find((t) => t.name === name);
+      expect(tool?.outputSchema?.type).toBe('object');
+      expect(tool?.outputSchema?.properties ?? {}).toHaveProperty('ok');
+    }
+  });
+
+  it('ue_status outputSchema 描述现有返回结构（project/engine 可为 null）', () => {
+    const props = MCP_TOOLS.find((t) => t.name === 'ue_status')?.outputSchema?.properties as Record<
+      string,
+      { type?: unknown; properties?: Record<string, unknown>; required?: string[] }
+    >;
+    expect(Object.keys(props)).toEqual(
+      expect.arrayContaining(['ok', 'project', 'engine', 'build', 'capabilities']),
+    );
+    expect(props.project?.type).toEqual(['object', 'null']);
+    expect(props.project?.properties).toHaveProperty('path');
+    expect(props.engine?.type).toEqual(['object', 'null']);
+    expect(props.build?.required).toEqual(['configuration', 'target', 'platform']);
+    const caps = props.capabilities?.properties as Record<string, unknown>;
+    expect(Object.keys(caps)).toEqual(
+      expect.arrayContaining(['version', 'supported', 'recommendedClangd', 'capabilities']),
+    );
+  });
+
+  it('ue_get_build_errors outputSchema 覆盖 hasResult 两分支', () => {
+    const props = MCP_TOOLS.find((t) => t.name === 'ue_get_build_errors')?.outputSchema
+      ?.properties as Record<string, { type?: unknown; properties?: Record<string, unknown> }>;
+    expect(Object.keys(props)).toEqual(
+      expect.arrayContaining(['ok', 'hasResult', 'buildId', 'reason', 'note', 'build']),
+    );
+    const build = props.build?.properties as Record<string, unknown>;
+    expect(Object.keys(build)).toEqual(
+      expect.arrayContaining([
+        'buildId',
+        'ok',
+        'totals',
+        'errorCount',
+        'warningCount',
+        'filesWithErrors',
+        'diagnostics',
+      ]),
+    );
+  });
+
+  it('annotations / outputSchema 经 JSON 序列化后仍存在（provider → stdio 透传前提）', () => {
+    const roundTripped = JSON.parse(JSON.stringify(MCP_TOOLS)) as typeof MCP_TOOLS;
+    const status = roundTripped.find((t) => t.name === 'ue_status');
+    expect(status?.annotations?.readOnlyHint).toBe(true);
+    expect(status?.outputSchema?.type).toBe('object');
+    const build = roundTripped.find((t) => t.name === 'ue_build');
+    expect(build?.annotations?.destructiveHint).toBe(false);
+  });
+
   it('异步 MCP 调用等待命令完成并返回真实命令结果', async () => {
     mockExecuteBuild.mockResolvedValue({
       ok: true,
@@ -331,9 +440,11 @@ describe('MCP tools', () => {
   });
 
   it('ue_build mode=rebuild 携带 module → 忽略 module 并返回 warning', async () => {
-    const parsed = JSON.parse(
-      callTool('ue_build', { mode: 'rebuild', module: 'Foo' }),
-    ) as { ok: boolean; mode?: string; warning?: string };
+    const parsed = JSON.parse(callTool('ue_build', { mode: 'rebuild', module: 'Foo' })) as {
+      ok: boolean;
+      mode?: string;
+      warning?: string;
+    };
     expect(parsed.ok).toBe(true);
     expect(parsed.mode).toBe('rebuild');
     expect(parsed.warning).toContain('module ignored');
@@ -386,9 +497,10 @@ describe('MCP tools', () => {
 
   it('[评审 major] ue_build module 含 cmd 元字符时白名单拒绝(warning,不透传)', async () => {
     // 命令注入样本:引号提前闭合 -Module=" 引出 & calc
-    const parsed = JSON.parse(
-      callTool('ue_build', { module: 'x" & calc & "' }),
-    ) as { ok: boolean; warning?: string };
+    const parsed = JSON.parse(callTool('ue_build', { module: 'x" & calc & "' })) as {
+      ok: boolean;
+      warning?: string;
+    };
     expect(parsed.ok).toBe(true);
     expect(parsed.warning).toContain('ignored');
     await flushMicrotasks();
@@ -649,8 +761,7 @@ describe('MCP tools', () => {
     expect(parsed.capabilities.supported).toBe(true);
     expect(parsed.capabilities.recommendedClangd).toBe('16.0.6');
     expect(
-      parsed.capabilities.capabilities.find((cap) => cap.id === 'responseFileCommands')
-        ?.supported,
+      parsed.capabilities.capabilities.find((cap) => cap.id === 'responseFileCommands')?.supported,
     ).toBe(true);
   });
 
