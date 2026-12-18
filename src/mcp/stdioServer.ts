@@ -48,7 +48,15 @@ export async function runMCPStdioServer(env: NodeJS.ProcessEnv = process.env): P
   );
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+    // [MCP annotations / outputSchema] 透传扩展宿主声明的语义 hint 与输出契约；
+    // 缺失时不要补 undefined 字段（SDK 的 zod schema 允许省略，但显式 undefined 会被序列化掉，保持干净）。
+    tools: tools.map(({ name, description, inputSchema, annotations, outputSchema }) => ({
+      name,
+      description,
+      inputSchema,
+      ...(annotations ? { annotations } : {}),
+      ...(outputSchema ? { outputSchema } : {}),
+    })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const result = await bridge.callTool(request.params.name, request.params.arguments ?? {});
