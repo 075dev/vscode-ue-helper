@@ -575,6 +575,7 @@
     "test:unit:watch": "vitest",
     "test": "npm run test:unit",
     "test:coverage": "vitest run --coverage",
+    "verify": "npm run typecheck && npm run lint && npm run test:coverage",
     "test:e2e": "npm run build && tsc -p tsconfig.e2e.json && node .tsc-e2e/runTests.js",
     "prepackage": "npm run build",
     "package": "vsce package",
