@@ -34,6 +34,7 @@ import {
   fillMissingCompileCommands,
   runUhtCodegen,
   scaffoldClangFormatAndTidy,
+  WorkspaceBackup,
   type UhtResult,
 } from '@clangd';
 import type { FillResult } from '@clangd/compileCommands';
@@ -272,16 +273,43 @@ async function runCreateProjectPipeline(
           });
         }
 
-        jsonPath = await generateCompileCommands({
-          project: project.path,
-          engineRoot: engine.path,
-          buildType: config.configuration,
-          progress,
-          // GenerateClangDatabase 模式：实际生成 compile_commands.json
-          // 参考：UE 5.x 用 -mode=GenerateClangDatabase，需要 LLVM/clang
-          // isNative: true 用的是 -projectfiles，不会生成 compile_commands.json！
-          isNative: false,
-        });
+        // [WorkspaceBackup 接入] GenerateClangDatabase 与 -ProjectFiles 同源，会刷新工程
+        // 并重写 .code-workspace。createProject 直接调下层 generateCompileCommands
+        // （不经 executeGenerateCompileCommands），因此在这里单独快照/恢复 ——
+        // 两条入口各自只备份一次，不会重复。尊重 autoBackupWorkspace（默认 true）。
+        const backup = config.autoBackupWorkspace
+          ? new WorkspaceBackup(project.path, logger)
+          : undefined;
+        if (backup) {
+          try {
+            await backup.snapshot();
+          } catch (err) {
+            // 备份失败不阻断生成：UBT 仍可跑，只是可能覆盖 .code-workspace
+            logger.warn('[createProject] workspace snapshot failed (continuing):', err);
+          }
+        }
+
+        try {
+          jsonPath = await generateCompileCommands({
+            project: project.path,
+            engineRoot: engine.path,
+            buildType: config.configuration,
+            progress,
+            // GenerateClangDatabase 模式：实际生成 compile_commands.json
+            // 参考：UE 5.x 用 -mode=GenerateClangDatabase，需要 LLVM/clang
+            // isNative: true 用的是 -projectfiles，不会生成 compile_commands.json！
+            isNative: false,
+          });
+        } finally {
+          // UBT 无论成功/失败都恢复 .code-workspace（幂等，无备份则 no-op）
+          if (backup) {
+            try {
+              await backup.restore();
+            } catch (err) {
+              logger.warn('[createProject] workspace restore failed:', err);
+            }
+          }
+        }
 
         logger.info(`[createProject] step 2 generateCompileCommands returned jsonPath=${jsonPath}`);
 
