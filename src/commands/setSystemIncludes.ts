@@ -46,8 +46,9 @@ export async function executeSetSystemIncludes(
   config: Config,
   logger: Logger,
   detection: DetectionHandles,
-  // [Phase 9 SSoT] 已存在的参数——开始真正使用
-  workspace?: WorkspaceState,
+  // [Phase 6 批次5 收敛] 必填：命令层由 activateCommands 注入，MCP 侧
+  // MCPContext.workspace 同为必填（extension.ts 激活时无条件构造）。
+  workspace: WorkspaceState,
   clangdOps?: ClangdOps,
   // [Phase 11 SSoT] silent = true 时跳过 auto-pick / picker，供 MCP tools 调用
   silent: boolean = false,
@@ -78,7 +79,8 @@ async function runSetSystemIncludes(
   config: Config,
   logger: Logger,
   detection: DetectionHandles,
-  workspace?: WorkspaceState,
+  // [Phase 6 批次5 收敛] 必填：唯一调用方 executeSetSystemIncludes 已持有 workspace
+  workspace: WorkspaceState,
   clangdOps?: ClangdOps,
   silent: boolean = false,
 ): Promise<Envelope<undefined>> {
@@ -92,7 +94,9 @@ async function runSetSystemIncludes(
   await persistSelection(workspace, detection, project, undefined);
 
   // 引擎已经在工作区中选择过，直接读取
-  const enginePath = workspace?.selectedEngine ?? detection.workspaceContext.getSelectedEngine();
+  // [Phase 6 批次5] workspace 必填后仍保留 `?? detection...` —— 这是 selectedEngine 可空的
+  // 兜底（workspace 选中项未初始化时读 backing store），不是「可选 workspace」双分支。
+  const enginePath = workspace.selectedEngine ?? detection.workspaceContext.getSelectedEngine();
   logger.info(
     `[setSystemIncludes] project: ${project.path}, engine: ${enginePath ?? 'not selected'}`,
   );

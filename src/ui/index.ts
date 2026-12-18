@@ -37,7 +37,6 @@ import { disposeOutputChannel } from './outputChannel';
 import { disposeDiagnosticCollection } from './problemsPanel';
 import { ProjectExplorerProvider } from './projectExplorer';
 import { VscodeProjectExplorerFs } from './projectExplorerFs';
-import { t } from '@i18n';
 
 export {
   StatusBarManager,
@@ -65,12 +64,13 @@ export function activateUI(
   config: Config,
   logger: Logger,
   detection: DetectionHandles,
-  // [Phase 9 SSoT] 可选——保留 legacy 调用兼容；production 由 extension.ts 注入
-  workspace?: WorkspaceState,
+  // [Phase 6 批次5 收敛] 必填：extension.ts 激活时无条件注入。
+  // 收敛后 Project Explorer / selected* / selection 事件订阅不再有「未注入」分支。
+  workspace: WorkspaceState,
 ): UIHandles {
   const statusBar = new StatusBarManager();
   const projectExplorer = new ProjectExplorerProvider(
-    workspace ?? ({} as WorkspaceState),
+    workspace,
     new VscodeProjectExplorerFs(),
     logger,
   );
@@ -80,32 +80,28 @@ export function activateUI(
   });
   context.subscriptions.push(treeView);
   context.subscriptions.push(projectExplorer);
-  if (workspace) {
-    const scheduleRefresh = (): void => {
-      // 等待 WorkspaceState 注入完成（detection.ready 完成）后再请求刷新，
-      // 避免在 ready 之前误报"工作区缺失"。
-      void detection.ready.then(() => projectExplorer.refresh());
-    };
+  const scheduleRefresh = (): void => {
+    // 等待 WorkspaceState 注入完成（detection.ready 完成）后再请求刷新，
+    // 避免在 ready 之前误报"工作区缺失"。
     void detection.ready.then(() => projectExplorer.refresh());
-    context.subscriptions.push(
-      config.onDidChange(() => {
-        scheduleRefresh();
-      }),
+  };
+  void detection.ready.then(() => projectExplorer.refresh());
+  context.subscriptions.push(
+    config.onDidChange(() => {
+      scheduleRefresh();
+    }),
+  );
+  // [Project Explorer] 同步 panel/context 可见性：检测到项目后
+  // `setContext('vscodeUEHelper.projectDetected', true)`，从而让
+  // package.json 里 `view.when` 条件生效，Tree View 才会出现在 Activity Bar。
+  // 仅在 detection.ready 解析时同步一次，session 期间不持续监听。
+  void detection.ready.then((result) => {
+    void vscode.commands.executeCommand(
+      'setContext',
+      'vscodeUEHelper.projectDetected',
+      result.projects.length > 0,
     );
-    // [Project Explorer] 同步 panel/context 可见性：检测到项目后
-    // `setContext('vscodeUEHelper.projectDetected', true)`，从而让
-    // package.json 里 `view.when` 条件生效，Tree View 才会出现在 Activity Bar。
-    // 仅在 detection.ready 解析时同步一次，session 期间不持续监听。
-    void detection.ready.then((result) => {
-      void vscode.commands.executeCommand(
-        'setContext',
-        'vscodeUEHelper.projectDetected',
-        result.projects.length > 0,
-      );
-    });
-  } else {
-    logger.warn(t('projectExplorer.noProject'));
-  }
+  });
 
   /**
    * 完整重绘 —— 依赖 detection.ready 解析后的 ctx（含项目/引擎 + 用户选择）。
@@ -138,8 +134,8 @@ export function activateUI(
         return se ? result.engines.find((e) => e.path === se) : undefined;
       };
       const selectedProject =
-        workspace?.resolveSelectedProject(result.projects) ?? legacyFindProject();
-      const selectedEngine = workspace?.resolveSelectedEngine(result.engines) ?? legacyFindEngine();
+        workspace.resolveSelectedProject(result.projects) ?? legacyFindProject();
+      const selectedEngine = workspace.resolveSelectedEngine(result.engines) ?? legacyFindEngine();
       logger.info(
         `[ui] selection: selectedProject=${selectedProject?.path ?? '(none)'} selectedEngine=${selectedEngine?.path ?? '(none)'}`,
       );
@@ -197,14 +193,12 @@ export function activateUI(
   // [F2-15/W17/A4] 用户通过 QuickPick 切换项目/引擎后,状态栏必须刷新显示新选择。
   // workspace.setSelectedProject / setSelectedEngine 持久化成功后 fire 事件,这里全量重绘
   // (renderFull 依赖 detection.ready 解析 ctx,内部会走 workspace.resolveSelectedProject,
-  // 能反映刚写入的新 selection)。workspace 可选——未注入时不订阅(仅测试/legacy 调用路径)。
-  if (workspace) {
-    context.subscriptions.push(
-      workspace.onDidChangeSelection(() => {
-        void renderFull();
-      }),
-    );
-  }
+  // 能反映刚写入的新 selection)。
+  context.subscriptions.push(
+    workspace.onDidChangeSelection(() => {
+      void renderFull();
+    }),
+  );
 
   context.subscriptions.push({
     dispose: () => {

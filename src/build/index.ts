@@ -58,7 +58,8 @@ export function activateBuild(
   _detection: DetectionHandles,
   // [D9] WorkspaceState —— TaskProvider 从这里同步取项目/引擎路径,
   // 构造真实 UBT 命令（不再用 placeholder echo）。
-  workspace?: WorkspaceState,
+  // [Phase 6 批次6 收敛] 必填：唯一调用方 extension.ts 激活时无条件注入。
+  workspace: WorkspaceState,
 ): BuildHandles {
   const taskProvider = new UBTTaskProvider(workspace, config);
   context.subscriptions.push(vscode.tasks.registerTaskProvider('ue', taskProvider));

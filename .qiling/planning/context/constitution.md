@@ -1,7 +1,7 @@
 ---
-constitution_version: 1.0.0
+constitution_version: 1.0.1
 ratified: 2026-09-19
-last_amended: 2026-09-19
+last_amended: 2026-12-17
 ---
 
 # 项目宪法
@@ -21,10 +21,13 @@ last_amended: 2026-09-19
 错误兜底、日志埋点);禁止在 extension.ts 直接 `vscode.commands.registerCommand`。
 (判定:commands/index.ts 之外无注册点即通过)
 
-### C3 MCP 保持同步 dispatch 语义(MUST)
-`callTool` 保持同步签名 `(name, args) => string`;dispatch 类工具 fire-and-forget,
-不阻塞 MCP request handler;快照读取类(ue_get_build_errors)同步返回。
-(判定:callTool 无 await executeXxx 即通过;依据决策 D4)
+### C3 MCP dispatch 双轨语义(MUST)
+`callTool(name, args) => string` 保持同步签名,仅供旧调用方与兼容测试;dispatch 类工具在
+这一层仍是 fire-and-forget,不等待命令完成(依据决策 D4)。**VS Code 管理的 MCP 服务器**
+(`provider` → `stdioServer` → `bridge`)走 `callToolResultAsync`,等待命令执行完成并返回
+真实 envelope(带协议级 `isError`),不再把 `{ok:true, dispatched}` 回执丢给 agent;
+快照读取类(`ue_get_build_errors`)同步返回内存快照。
+(判定:stdioServer → bridge → callToolResultAsync 链路存在,且 callTool 内无 await executeXxx 即通过)
 
 ### C4 安全底线(MUST)
 密钥/凭证/令牌不入库(源码、测试、文档一律);日志与文档不得包含用户敏感绝对路径之外的
@@ -68,3 +71,4 @@ TypeScript + VSCode API `^1.85.0` + Node `>=18`;平台 win32。禁止引入新�
 | 版本 | 日期 | 变更 | 理由 |
 |------|------|------|------|
 | 1.0.0 | 2026-09-19 | 初版(从阶段 1 讨论与仓库勘察提炼) | - |
+| 1.0.1 | 2026-12-17 | C3 按实际实现改写为「MCP dispatch 双轨语义」 | 文档对齐:VS Code 管理的 MCP 服务器已走 `callToolResultAsync` 等待真实结果(`src/mcp/tools.ts` 的 D17 口径),原文的「不阻塞 MCP request handler」与实现不符 |

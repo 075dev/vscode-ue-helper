@@ -29,6 +29,13 @@ const FILE_NAME_COMPILE_COMMANDS = 'compile_commands.json';
  *
  * 对齐 .clangd 中的 CompilationDatabase: .vscode/vscodeuehelper 指令。
  * 优先 symlink，Windows 上 symlink 失败时回退为 copy。
+ *
+ * [Phase 6 批次2 例外] `workspace` 保持可选 —— 生产调用点
+ * （`commands/generateCompileCommands.ts`、`commands/createProject.ts`）手里只有
+ * `jsonPath` 与 `project.path`，且项目可能来自 QuickPick（与 `workspace.projectDir`
+ * 不是同一个项目）、`.uproject` 可能位于工作区子目录。注入 workspace 会把路径根从
+ * `dirname(project.path)` 换成 `workspace.projectDir`，两者不保证相等，
+ * 因此这里保留 `?? path.join` 回退（等价于既有 dirname 语义），不做必填化。
  */
 export async function linkToWorkspaceRoot(
   jsonPath: string,
@@ -41,7 +48,8 @@ export async function linkToWorkspaceRoot(
   let lwsSucceeded = false;
   const projectDir = workspace?.projectDir ?? path.dirname(projectPath);
   const ccDir = workspace?.clangdHelperDir ?? path.join(projectDir, '.vscode', 'vscodeuehelper');
-  const target = path.join(ccDir, FILE_NAME_COMPILE_COMMANDS);
+  // [Phase 12 SSoT] 目标文件优先取 WorkspaceState.compileCommandsPath；未注入 workspace 时等价回退
+  const target = workspace?.compileCommandsPath ?? path.join(ccDir, FILE_NAME_COMPILE_COMMANDS);
   logger?.info(
     `[linkToWorkspaceRoot] ENTRY jsonPath=${jsonPath}, projectPath=${projectPath}, ` +
       `projectDir=${projectDir}, target=${target}`,

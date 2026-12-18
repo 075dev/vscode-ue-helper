@@ -18,6 +18,9 @@ import { getUeClangdCompatPath } from '@clangd/ueClangdCompat';
 async function createFixture(): Promise<{
   tmpDir: string;
   projectPath: string;
+  /** [Phase 6 批次2] projectDir/helperDir 由调用方解析后显式传入 fallback */
+  projectDir: string;
+  helperDir: string;
   engineRoot: string;
 }> {
   const tmpDir = await fs.mkdtemp(path.join(tmpdir(), 'fallback-cc-test-'));
@@ -34,7 +37,13 @@ async function createFixture(): Promise<{
   const coreDir = path.join(engineRoot, 'Source', 'Runtime', 'Core', 'Public');
   await fs.mkdir(coreDir, { recursive: true });
 
-  return { tmpDir, projectPath, engineRoot };
+  return {
+    tmpDir,
+    projectPath,
+    projectDir: tmpDir,
+    helperDir: path.join(tmpDir, '.vscode', 'vscodeuehelper'),
+    engineRoot,
+  };
 }
 
 describe('generateFallbackCompileCommands (Intermediate/UHT 注入)', () => {
@@ -65,6 +74,8 @@ describe('generateFallbackCompileCommands (Intermediate/UHT 注入)', () => {
     const result = await generateFallbackCompileCommands({
       project: fixture.projectPath,
       engineRoot: fixture.engineRoot,
+      projectDir: fixture.projectDir,
+      helperDir: fixture.helperDir,
     });
     expect(result).toBeDefined();
 
@@ -82,6 +93,8 @@ describe('generateFallbackCompileCommands (Intermediate/UHT 注入)', () => {
     const result = await generateFallbackCompileCommands({
       project: fixture.projectPath,
       engineRoot: fixture.engineRoot,
+      projectDir: fixture.projectDir,
+      helperDir: fixture.helperDir,
     });
     expect(result).toBeDefined();
 
@@ -118,6 +131,8 @@ describe('generateFallbackCompileCommands (Intermediate/UHT 注入)', () => {
     const result = await generateFallbackCompileCommands({
       project: fixture.projectPath,
       engineRoot: fixture.engineRoot,
+      projectDir: fixture.projectDir,
+      helperDir: fixture.helperDir,
     });
     expect(result).toBeDefined();
 
@@ -132,6 +147,8 @@ describe('generateFallbackCompileCommands (Intermediate/UHT 注入)', () => {
     const result = await generateFallbackCompileCommands({
       project: fixture.projectPath,
       engineRoot: fixture.engineRoot,
+      projectDir: fixture.projectDir,
+      helperDir: fixture.helperDir,
     });
     expect(result).toBeDefined();
     expect(result?.ccPath).toBeTruthy();
@@ -218,6 +235,8 @@ describe('generateFallbackCompileCommands (Intermediate/UHT 注入)', () => {
     const result = await generateFallbackCompileCommands({
       project: fixture.projectPath,
       engineRoot: fixture.engineRoot,
+      projectDir: fixture.projectDir,
+      helperDir: fixture.helperDir,
     });
     expect(result).toBeDefined();
 
@@ -301,6 +320,8 @@ describe('generateFallbackCompileCommands (Intermediate/UHT 注入)', () => {
     const result = await generateFallbackCompileCommands({
       project: fixture.projectPath,
       engineRoot: fixture.engineRoot,
+      projectDir: fixture.projectDir,
+      helperDir: fixture.helperDir,
     });
     expect(result).toBeDefined();
     expect(result?.ccPath).toBeTruthy();
@@ -353,6 +374,8 @@ describe('generateFallbackCompileCommands (Intermediate/UHT 注入)', () => {
     const result = await generateFallbackCompileCommands({
       project: fixture.projectPath,
       engineRoot: fixture.engineRoot,
+      projectDir: fixture.projectDir,
+      helperDir: fixture.helperDir,
     });
     expect(result).toBeDefined();
 
@@ -370,6 +393,8 @@ describe('generateFallbackCompileCommands (Intermediate/UHT 注入)', () => {
     const result = await generateFallbackCompileCommands({
       project: fixture.projectPath,
       engineRoot: fixture.engineRoot,
+      projectDir: fixture.projectDir,
+      helperDir: fixture.helperDir,
     });
     expect(result).toBeDefined();
     expect(result!.fromFallback).toBe(true);
@@ -434,6 +459,8 @@ describe('generateFallbackCompileCommands (Intermediate/UHT 注入)', () => {
     const result = await generateFallbackCompileCommands({
       project: fixture.projectPath,
       engineRoot: fixture.engineRoot,
+      projectDir: fixture.projectDir,
+      helperDir: fixture.helperDir,
     });
     expect(result).toBeDefined();
 
@@ -480,6 +507,8 @@ describe('generateFallbackCompileCommands (Intermediate/UHT 注入)', () => {
     const result = await generateFallbackCompileCommands({
       project: projectPath,
       engineRoot,
+      projectDir: spaceDir,
+      helperDir: path.join(spaceDir, '.vscode', 'vscodeuehelper'),
     });
     expect(result).toBeDefined();
 

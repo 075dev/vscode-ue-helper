@@ -18,6 +18,21 @@ import { initI18n } from '@i18n';
 import { executeCreateProject, formatFillResultDetail } from '@commands/createProject';
 import type { FillResult } from '@clangd/compileCommands';
 
+/**
+ * [Phase 6 批次5] workspace 改为必填（参数位置在 clangdOps 之前）。
+ * selected* 恒返回 undefined → 选择解析继续走 detection.workspaceContext 的 legacy 分支；
+ * setSelected* 为空实现 —— 与改前「未注入 workspace 时写 workspaceContext」在断言层面等价
+ *（本文件不断言 selection 持久化目标）。
+ */
+function makeWorkspaceMock(): Parameters<typeof executeCreateProject>[3] {
+  return {
+    resolveSelectedProject: () => undefined,
+    resolveSelectedEngine: () => undefined,
+    setSelectedProject: () => Promise.resolve(),
+    setSelectedEngine: () => Promise.resolve(),
+  } as unknown as Parameters<typeof executeCreateProject>[3];
+}
+
 describe('formatFillResultDetail', () => {
   it('added 结果：包含添加数量和源码根数量', () => {
     const result: FillResult = {
@@ -262,10 +277,12 @@ describe('executeCreateProject fallback 路径短路 linkToWorkspaceRoot', () =>
 
     const clangdOps = {
       writeFull: vi.fn(() => Promise.resolve({ path: path.join(projectDir, '.clangd') })),
-    } as unknown as Parameters<typeof executeCreateProject>[3];
+    } as unknown as Parameters<typeof executeCreateProject>[4];
 
     // ---- 跑 executeCreateProject,期望返回 ok envelope ----
-    await expect(executeCreateProject(config, logger, detection, clangdOps)).resolves.toMatchObject(
+    await expect(
+      executeCreateProject(config, logger, detection, makeWorkspaceMock(), clangdOps),
+    ).resolves.toMatchObject(
       { ok: true },
     );
 
@@ -361,9 +378,11 @@ describe('executeCreateProject fallback 路径短路 linkToWorkspaceRoot', () =>
 
     const clangdOps = {
       writeFull: vi.fn(() => Promise.resolve({ path: path.join(projectDir, '.clangd') })),
-    } as unknown as Parameters<typeof executeCreateProject>[3];
+    } as unknown as Parameters<typeof executeCreateProject>[4];
 
-    await expect(executeCreateProject(config, logger, detection, clangdOps)).resolves.toMatchObject(
+    await expect(
+      executeCreateProject(config, logger, detection, makeWorkspaceMock(), clangdOps),
+    ).resolves.toMatchObject(
       { ok: true },
     );
 
@@ -426,7 +445,12 @@ describe('executeCreateProject envelope 错误码出口', () => {
     const logger = new Logger('test');
     const detection = makeDetectionForEnvelope({ projects: [] });
 
-    const res = await executeCreateProject(makeConfigForEnvelope(), logger, detection);
+    const res = await executeCreateProject(
+      makeConfigForEnvelope(),
+      logger,
+      detection,
+      makeWorkspaceMock(),
+    );
 
     expect(res.ok).toBe(false);
     expect(res.error?.code).toBe('PROJECT_NOT_DETECTED');
@@ -443,7 +467,12 @@ describe('executeCreateProject envelope 错误码出口', () => {
       ],
     });
 
-    const res = await executeCreateProject(makeConfigForEnvelope(), logger, detection);
+    const res = await executeCreateProject(
+      makeConfigForEnvelope(),
+      logger,
+      detection,
+      makeWorkspaceMock(),
+    );
 
     expect(res.ok).toBe(false);
     expect(res.error?.code).toBe('OPERATION_CANCELLED');
@@ -459,7 +488,12 @@ describe('executeCreateProject envelope 错误码出口', () => {
       engines: [],
     });
 
-    const res = await executeCreateProject(makeConfigForEnvelope(), logger, detection);
+    const res = await executeCreateProject(
+      makeConfigForEnvelope(),
+      logger,
+      detection,
+      makeWorkspaceMock(),
+    );
 
     expect(res.ok).toBe(false);
     expect(res.error?.code).toBe('UBT_NOT_FOUND');
@@ -478,7 +512,12 @@ describe('executeCreateProject envelope 错误码出口', () => {
       ],
     });
 
-    const res = await executeCreateProject(makeConfigForEnvelope(), logger, detection);
+    const res = await executeCreateProject(
+      makeConfigForEnvelope(),
+      logger,
+      detection,
+      makeWorkspaceMock(),
+    );
 
     expect(res.ok).toBe(false);
     expect(res.error?.code).toBe('OPERATION_CANCELLED');
@@ -514,9 +553,15 @@ describe('executeCreateProject envelope 错误码出口', () => {
     });
     const clangdOps = {
       writeFull: vi.fn(() => Promise.resolve({ path: path.join(projectDir, '.clangd') })),
-    } as unknown as Parameters<typeof executeCreateProject>[3];
+    } as unknown as Parameters<typeof executeCreateProject>[4];
 
-    const res = await executeCreateProject(makeConfigForEnvelope(), logger, detection, clangdOps);
+    const res = await executeCreateProject(
+      makeConfigForEnvelope(),
+      logger,
+      detection,
+      makeWorkspaceMock(),
+      clangdOps,
+    );
 
     expect(res.ok).toBe(true);
     expect(res.error).toBeUndefined();

@@ -16,7 +16,6 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import type { WorkspaceState } from '@core/workspace';
 import type { PerfSession } from './perfLog';
 import { perfLog } from './perfLog';
 import type { CompletionMode, PrepareIncludesList } from './types';
@@ -69,15 +68,19 @@ export async function loadBundledList(_mode: CompletionMode): Promise<string[]> 
  * Phase 8：[可选] 接受 workspace 注入以使用 workspace.clangdHelperDir 派生路径。
  *           不传时降级到 projectPath + path.dirname（向后兼容）。
  *
+ * [Phase 6 批次3 收敛] 删除可选 `workspace` 参数：所有生产调用点
+ * （`clangdFlagRenderer` → `getPrepareIncludesList`）都只持有 `.uproject` 路径，
+ * 且从未注入 workspace —— 路径根必须保持 `dirname(.uproject)` 语义
+ * （注入 `workspace.clangdHelperDir` 会在 `.uproject` 位于子目录时改变路径）。
+ * 因此这里直接由 projectPath 派生，不再保留双分支。
+ *
  * @see FILENAME_ADD_MACRO_COMPLETIONS in completionFiles.ts
  */
 export async function mergeUserCustomizations(
   projectPath: string,
   baseList: string[],
-  workspace?: WorkspaceState,
 ): Promise<string[]> {
-  const dir =
-    workspace?.clangdHelperDir ?? path.join(path.dirname(projectPath), '.vscode', 'vscodeuehelper');
+  const dir = path.join(path.dirname(projectPath), '.vscode', 'vscodeuehelper');
   const macroFile = path.join(dir, 'addMacroCompletions.h');
   try {
     await fs.access(macroFile);

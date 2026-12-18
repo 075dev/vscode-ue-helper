@@ -62,6 +62,13 @@ describe('SSoT surface regression', () => {
     });
   });
 
+  describe('WorkspaceState 派生路径 getter 必须存在', () => {
+    it('src/core/workspace.ts 必须包含 projectCompileCommandsPath getter（项目本地 DB）', () => {
+      const src = readFileSync(path.join(SRC_ROOT, 'core/workspace.ts'), 'utf-8');
+      expect(src).toMatch(/get\s+projectCompileCommandsPath\s*\(\s*\)\s*:\s*string\s*\|\s*null/);
+    });
+  });
+
   describe('@clangd barrel 不能再导出过期 API', () => {
     it('src/clangd/index.ts 不能 export writeClangdConfig', () => {
       const src = readFileSync(path.join(SRC_ROOT, 'clangd/index.ts'), 'utf-8');

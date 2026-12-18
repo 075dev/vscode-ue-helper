@@ -117,8 +117,9 @@ export async function executeBuild(
   config: Config,
   logger: Logger,
   detection: DetectionHandles,
-  // [Phase 9 SSoT] 可选——为老调用方/test 留 fallback；生产 index.ts 必传
-  workspace?: WorkspaceState,
+  // [Phase 6 批次5 收敛] 必填：命令层由 activateCommands 注入，MCP 侧
+  // MCPContext.workspace 同为必填（extension.ts 激活时无条件构造）。
+  workspace: WorkspaceState,
   // [Phase 11 SSoT] silent = true 时跳过 auto-pick / picker，供 MCP tools 调用
   silent: boolean = false,
   // [F2-14/W16] 状态栏构建反馈；未注入时仅走 withProgress / 通知
@@ -217,8 +218,8 @@ async function executeBuildInner(
   config: Config,
   logger: Logger,
   detection: DetectionHandles,
-  // [Phase 9 SSoT] 可选——为老调用方/test 留 fallback；生产 index.ts 必传
-  workspace?: WorkspaceState,
+  // [Phase 6 批次5 收敛] 必填：与 executeBuild 一致（唯一调用方 executeBuild 已持有 workspace）
+  workspace: WorkspaceState,
   // [Phase 11 SSoT] silent = true 时跳过 auto-pick / picker，供 MCP tools 调用
   silent: boolean = false,
   statusBar?: StatusBarManager,

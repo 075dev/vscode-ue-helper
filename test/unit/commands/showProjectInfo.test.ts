@@ -148,7 +148,8 @@ function makeWorkspace(
 describe('showProjectInfo — 早退', () => {
   it('无 detection → logger.warn + PROJECT_NOT_DETECTED envelope,不弹模态', async () => {
     const logger = makeSilentLogger();
-    const envelope = await showProjectInfo(makeConfig(), logger);
+    // [Phase 6 批次6] workspace 改为必填；早退分支只校验 detection 缺失，workspace 仅用于日志展示
+    const envelope = await showProjectInfo(makeConfig(), logger, undefined, makeWorkspace());
     expect(asMockLogger(logger).warn).toHaveBeenCalledWith(
       expect.stringContaining('detection handles unavailable'),
     );

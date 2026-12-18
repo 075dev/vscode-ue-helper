@@ -146,7 +146,10 @@ export interface MCPContext {
   config: Config;
   logger: Logger;
   detection: DetectionHandles;
-  workspace?: WorkspaceState;
+  // [Phase 6 批次5 收敛] 必填：registerMCPProvider 只在 extension.ts 激活流程内调用，
+  // 那里 workspace 已无条件构造；可选会让 5 条 MCP 命令（build/launchEditor/liveCoding/
+  // generateCompileCommands/setSystemIncludes）无法收紧为必填。
+  workspace: WorkspaceState;
   clangdOps?: ClangdOps;
 }
 
@@ -379,8 +382,9 @@ export function callToolResult(name: string, args: Record<string, unknown>): Too
       // 同步读:全部来自进程内已注入的 detection/workspace/config,无需等待子进程。
       // [借鉴 unreal-engine-mcp 的 ue_status] 返回版本能力矩阵,而不是在能力缺失时
       // 抛一个代理看不懂的错误。
-      const engine = workspace?.engine ?? null;
-      const project = workspace?.project ?? null;
+      // [Phase 6 批次6] MCPContext.workspace 已必填，去掉残留的 `?.`
+      const engine = workspace.engine ?? null;
+      const project = workspace.project ?? null;
       const capabilities = buildUeCapabilityReport(engine?.version ?? null);
       return makeResult({
         ok: true,

@@ -71,8 +71,21 @@ import { UBTTaskProvider, UBT_COMMAND_ENV_VAR } from '@build/taskProvider';
 import type { WorkspaceState } from '@core/workspace';
 import type { Config } from '@core/config';
 
-const ENGINE_ROOT = 'E:\\UE_5.3';
-const PROJECT_FILE = 'D:\\MyGame\\MyGame.uproject';
+// 源码用 node:path 解析 / 拼接（Windows 上即 win32 语义）。fixture 必须用同一套
+// path 语义构造：非 Windows 开发机 / CI 上 `C:\...` 不是绝对路径，
+// path.basename/dirname 会把整串当成一个文件名，断言到的就不是产品在 Windows
+// 上的真实行为。含空格的目录名保留 —— 引号语义正是这些用例要覆盖的点。
+const IS_WIN = process.platform === 'win32';
+const ENGINE_ROOT = IS_WIN ? 'E:\\UE_5.3' : '/opt/UE_5.3';
+const PROJECT_FILE = IS_WIN ? 'D:\\MyGame\\MyGame.uproject' : '/tmp/MyGame/MyGame.uproject';
+const SPACED_ENGINE_ROOT = IS_WIN
+  ? 'C:\\Program Files\\Epic Games\\UE_5.4'
+  : '/opt/Program Files/Epic Games/UE_5.4';
+const SPACED_PROJECT_FILE = IS_WIN
+  ? 'D:\\My Game\\MyGame.uproject'
+  : '/tmp/My Game/MyGame.uproject';
+/** UBT 脚本路径（引号断言用；与 resolveUBTPath 的派生规则一致） */
+const UBT_BAT = path.join(SPACED_ENGINE_ROOT, 'Engine', 'Build', 'BatchFiles', 'Build.bat');
 
 function makeWorkspace(overrides?: {
   projectFile?: string | null;
@@ -178,7 +191,7 @@ describe('UBTTaskProvider —— [D9] 接线真实 UBT 命令', () => {
       expect(cmd).toContain('MyGameEditor');
       expect(cmd).toContain('Win64');
       expect(cmd).toContain('Development');
-      expect(cmd).toContain('-Project="D:\\MyGame\\MyGame.uproject"');
+      expect(cmd).toContain(`-Project="${PROJECT_FILE}"`);
       expect(cmd).toContain('-waitmutex');
     });
 
@@ -231,7 +244,7 @@ describe('UBTTaskProvider —— [D9] 接线真实 UBT 命令', () => {
 
     it('完整命令(含引号)放在环境变量里', () => {
       const provider = new UBTTaskProvider(
-        makeWorkspace({ projectFile: 'D:\\My Game\\MyGame.uproject' }),
+        makeWorkspace({ projectFile: SPACED_PROJECT_FILE }),
         makeConfig(),
       );
       const build = provideTasks(provider).find((t) => t.name === 'build');
@@ -239,7 +252,7 @@ describe('UBTTaskProvider —— [D9] 接线真实 UBT 命令', () => {
       const cmd = e.env?.[UBT_COMMAND_ENV_VAR] ?? '';
 
       expect(cmd).toContain(`"${path.join(ENGINE_ROOT, 'Engine', 'Build', 'BatchFiles', 'Build.bat')}"`);
-      expect(cmd).toContain('-Project="D:\\My Game\\MyGame.uproject"');
+      expect(cmd).toContain(`-Project="${SPACED_PROJECT_FILE}"`);
       expect(cmd).toContain('MyGameEditor');
       expect(cmd).toContain('-waitmutex');
     });
@@ -247,36 +260,37 @@ describe('UBTTaskProvider —— [D9] 接线真实 UBT 命令', () => {
     it('引擎路径含空格时命令串形态不变(脚本路径独立加引号)', () => {
       const provider = new UBTTaskProvider(
         makeWorkspace({
-          projectFile: 'D:\\My Game\\MyGame.uproject',
-          engineRoot: 'C:\\Program Files\\Epic Games\\UE_5.4',
+          projectFile: SPACED_PROJECT_FILE,
+          engineRoot: SPACED_ENGINE_ROOT,
         }),
         makeConfig(),
       );
       const build = provideTasks(provider).find((t) => t.name === 'build');
       const cmd = innerCommand(build!);
 
-      expect(cmd).toContain(
-        '"C:\\Program Files\\Epic Games\\UE_5.4\\Engine\\Build\\BatchFiles\\Build.bat"',
-      );
-      expect(cmd).toContain('-Project="D:\\My Game\\MyGame.uproject"');
+      expect(cmd).toContain(`"${UBT_BAT}"`);
+      expect(cmd).toContain(`-Project="${SPACED_PROJECT_FILE}"`);
     });
 
     it('含空格的路径必须紧跟引号(否则 cmd /c 会在空格处截断)', () => {
       const provider = new UBTTaskProvider(
         makeWorkspace({
-          projectFile: 'D:\\My Game\\MyGame.uproject',
-          engineRoot: 'C:\\Program Files\\Epic Games\\UE_5.4',
+          projectFile: SPACED_PROJECT_FILE,
+          engineRoot: SPACED_ENGINE_ROOT,
         }),
         makeConfig(),
       );
       const build = provideTasks(provider).find((t) => t.name === 'build');
       const cmd = innerCommand(build!);
 
-      // 路径前必须是引号,而不是空白 —— 否则 cmd.exe /c 按空格切词
-      expect(cmd).not.toMatch(/(^|\s)C:\\Program Files/);
-      expect(cmd).not.toMatch(/(^|\s)D:\\My Game/);
-      expect(cmd).toContain('"C:\\Program Files\\Epic Games\\UE_5.4\\');
-      expect(cmd).toContain('-Project="D:\\My Game\\MyGame.uproject"');
+      // 路径前必须是引号,而不是空白 —— 否则 cmd.exe /c 按空格切词。
+      // 用「空白 + 路径」与「以路径开头」两种形态断言，等价于原来的正则
+      // 但不依赖具体分隔符（win32 为 `\`，POSIX 为 `/`）。
+      expect(cmd.startsWith(SPACED_ENGINE_ROOT)).toBe(false);
+      expect(cmd).not.toContain(` ${SPACED_ENGINE_ROOT}`);
+      expect(cmd).not.toContain(` ${SPACED_PROJECT_FILE}`);
+      expect(cmd).toContain(`"${UBT_BAT}"`);
+      expect(cmd).toContain(`-Project="${SPACED_PROJECT_FILE}"`);
     });
   });
 

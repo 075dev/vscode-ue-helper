@@ -17,6 +17,7 @@ import {
 } from '@ui/controlPanelMessages';
 import { initI18n } from '@i18n';
 import type { ClangdOps } from '@clangd/clangdOps';
+import type { WorkspaceState } from '@core/workspace';
 
 type MockWebviewView = vscode.WebviewView & {
   webview: vscode.Webview & {
@@ -248,6 +249,22 @@ function createMockClangdHandles(config: ReturnType<typeof createMockConfig>) {
   };
 }
 
+/**
+ * [Phase 6 批次5] workspace 改为必填。selected* / workspaceFile 恒为 null、
+ * resolveSelected* 恒 undefined → 与改前「未注入 workspace」的 legacy 回退分支等价；
+ * onDidChangeSelection 给出可释放的空事件（register 现在无条件订阅）。
+ */
+function createMockWorkspace(): WorkspaceState {
+  return {
+    selectedProject: null,
+    selectedEngine: null,
+    workspaceFile: null,
+    resolveSelectedProject: () => undefined,
+    resolveSelectedEngine: () => undefined,
+    onDidChangeSelection: () => ({ dispose: () => undefined }),
+  } as unknown as WorkspaceState;
+}
+
 function createDeps() {
   const config = createMockConfig();
   return {
@@ -255,6 +272,7 @@ function createDeps() {
     config,
     logger: createMockLogger(),
     detection: createMockDetectionHandles() as unknown as import('@detection').DetectionHandles,
+    workspace: createMockWorkspace(),
     clangd: createMockClangdHandles(config) as unknown as import('@clangd').ClangdHandles,
     // clangdOps 可选:默认不注入,由各测试按需赋值。
     // 必须显式标注联合类型——若只写 undefined,推断出的属性类型是字面量 undefined,

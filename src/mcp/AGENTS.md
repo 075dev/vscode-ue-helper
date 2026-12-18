@@ -12,9 +12,15 @@ host, where command implementations retain access to VS Code APIs and workspace 
 |---|---|
 | `provider.ts` | Registers the contributed provider, applies `useMCP`, and resolves a stdio server definition. |
 | `stdioServer.ts` | MCP protocol process; stdout is reserved for MCP frames. |
-| `bridge.ts` | New per-server named pipe, random token authentication, and bounded JSON-line RPC. |
+| `bridge.ts` | New per-server named pipe, random token authentication, and bounded JSON-line RPC. Split (step 7): framing in `bridgeFraming.ts`, token/shape validation in `bridgeProtocol.ts`, response frames in `bridgeResponse.ts`. |
+| `bridgeFraming.ts` | Line framing + message-size guard for the bridge socket. |
+| `bridgeProtocol.ts` | Pipe-name prefix, `BridgeRequest` shape validation, per-session token comparison (pure functions). |
+| `bridgeResponse.ts` | Success/failure frame serialization (`{ id, result }` shapes). |
 | `tools.ts` | Ten tool schemas and handlers using the injected extension-host context. |
-| `lifecycle.ts` | Legacy host detection utilities used by project-info reporting. |
+
+Host detection (`detectHost()` → `'cursor' | 'claude-code' | null`) used by project-info
+reporting lives in `src/core/runtime-detect.ts` (`@core/runtime-detect`), **not** in this
+folder — there is no `src/mcp/lifecycle.ts`.
 
 `package.json` must keep the `mcpServerDefinitionProviders` contribution ID aligned
 with `MCP_PROVIDER_ID`, plus the matching `onMcpServerDefinitionProvider` activation event.

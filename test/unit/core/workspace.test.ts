@@ -11,6 +11,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Logger } from '@core/logger';
 import { WorkspaceState } from '@core/workspace';
@@ -650,5 +651,65 @@ describe('WorkspaceState — Level 1 派生路径 getter', () => {
       });
       expect(workspace.engineVersion).toBeNull();
     });
+  });
+});
+
+describe('WorkspaceState — Level 2 projectCompileCommandsPath（Phase 12 收敛）', () => {
+  function makeProjectFolder(absPath: string) {
+    return { name: 'MyGame', path: absPath, absPath, role: 'project' as const };
+  }
+
+  function makeInjected(projectFolderAbsPath: string | null): WorkspaceState {
+    const { detection } = makePendingDetection();
+    const ws = new WorkspaceState({ detection, logger: noopLogger });
+    const projectFolder =
+      projectFolderAbsPath === null ? null : makeProjectFolder(projectFolderAbsPath);
+    ws.setResult({
+      projects: [fakeProject],
+      engines: [fakeEngine],
+      workspaceFile: undefined,
+      workspaceRoot: undefined,
+      workspaceFolders: projectFolder ? [projectFolder] : [],
+      projectFolder,
+      engineFolder: null,
+    });
+    return ws;
+  }
+
+  it('返回 <projectDir>/compile_commands.json（项目本地副本）', () => {
+    const ws = makeInjected('D:/proj/MyGame');
+    expect(ws.projectCompileCommandsPath).toBe(
+      path.join('D:/proj/MyGame', 'compile_commands.json'),
+    );
+  });
+
+  it('与 compileCommandsPath（helper 目录里 clangd 实际读的那份）不同', () => {
+    const ws = makeInjected('D:/proj/MyGame');
+    expect(ws.compileCommandsPath).toBe(
+      path.join('D:/proj/MyGame', '.vscode', 'vscodeuehelper', 'compile_commands.json'),
+    );
+    expect(ws.projectCompileCommandsPath).not.toBe(ws.compileCommandsPath);
+  });
+
+  it('projectDir 只能从 project.path 派生时仍返回项目本地路径', () => {
+    const ws = makeInjected(null);
+    expect(ws.projectCompileCommandsPath).toBe(
+      path.join('D:/proj/MyGame', 'compile_commands.json'),
+    );
+  });
+
+  it('projectDir 完全缺失时返回 null', () => {
+    const { detection } = makePendingDetection();
+    const ws = new WorkspaceState({ detection, logger: noopLogger });
+    ws.setResult({
+      projects: [],
+      engines: [],
+      workspaceFile: undefined,
+      workspaceRoot: undefined,
+      workspaceFolders: [],
+      projectFolder: null,
+      engineFolder: null,
+    });
+    expect(ws.projectCompileCommandsPath).toBeNull();
   });
 });

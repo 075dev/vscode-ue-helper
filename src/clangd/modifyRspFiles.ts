@@ -33,6 +33,13 @@ import type { WorkspaceState } from '@core/workspace';
 export async function startModifyResponseFiles(
   projectPath: string,
   logger?: { info: (msg: string) => void; warn: (msg: string) => void },
+  /**
+   * [Phase 6 批次6 决策] **保持可选、不注入**：两个生产调用点
+   * （`generateCompileCommands.ts`、`createProject.ts`）只传 `project.path`，
+   * 项目来自 QuickPick / 新建项目，可能与 `workspace.projectDir` 不同；
+   * 且 `.uproject` 可能在子目录。注入会把 rsp 扫描根从 `dirname(.uproject)`
+   * 换成 `workspace.projectDir`，破坏等价性。
+   */
   workspace?: WorkspaceState,
 ): Promise<{ replaced: number; unchanged: number }> {
   const projectDir = workspace?.projectDir ?? path.dirname(projectPath);
@@ -40,7 +47,7 @@ export async function startModifyResponseFiles(
   // 步骤 1：找到 rsp 文件目录。
   // UBT 把 rsp 放在 .vscode/<项目名>/ 下。
   // 项目名通常来自 compile_commands.json 文件名（去掉 .json 扩展名）。
-  const rspDir = await findRspDirectory(projectDir);
+  const rspDir = await findRspDirectory(projectDir, workspace);
   if (!rspDir) {
     logger?.warn('[modifyRspFiles] 未找到 .rsp 目录（.vscode/<项目名>/*.rsp）');
     return { replaced: 0, unchanged: 0 };
@@ -128,13 +135,19 @@ export async function startModifyResponseFiles(
  *
  * @returns rsp 目录的绝对路径，或 null
  */
-async function findRspDirectory(projectDir: string): Promise<string | null> {
+async function findRspDirectory(
+  projectDir: string,
+  /** [Phase 6 批次6] 同上：调用方不注入，保持可选 */ 
+  workspace?: WorkspaceState,
+): Promise<string | null> {
   // [Phase 11 SSoT] 保留 path.join——这是 UBT 工具链生成的 .vscode/<项目名>/ 路径(.rsp 在这里),
   // 不是 vscodeuehelper helper 目录。clangdHelperDir 不适用。
   const vscodeDir = path.join(projectDir, '.vscode');
 
   // 策略 1：从 compile_commands.json 的第一个条目推断目录名
-  const ccPath = path.join(projectDir, 'compile_commands.json');
+  // [Phase 12 SSoT] 项目本地 DB 路径优先走 WorkspaceState.projectCompileCommandsPath
+  const ccPath =
+    workspace?.projectCompileCommandsPath ?? path.join(projectDir, 'compile_commands.json');
   try {
     const text = await fs.readFile(ccPath, 'utf-8');
     const entries = JSON.parse(text) as Array<{

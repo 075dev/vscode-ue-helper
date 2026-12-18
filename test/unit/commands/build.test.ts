@@ -19,6 +19,7 @@ import * as fs from 'node:fs';
 import { type Logger } from '@core/logger';
 import { type Config } from '@core/config';
 import type { DetectionHandles } from '@detection';
+import type { WorkspaceState } from '@core/workspace';
 import { executeBuild } from '@commands/build';
 import {
   getLastBuildSnapshot,
@@ -152,6 +153,9 @@ describe('executeBuild', () => {
     debug: vi.fn(),
   } as unknown as Logger;
   const detection = {} as unknown as DetectionHandles;
+  // [Phase 6 批次5] workspace 改为必填；@commands/_resolve 已整体 mock，
+  // 这里只需占位对象（不参与任何路径派生），断言与改前完全一致。
+  const workspace = {} as unknown as WorkspaceState;
 
   beforeEach(() => {
     initI18n();
@@ -189,7 +193,7 @@ describe('executeBuild', () => {
   it('成功构建弹成功提示 (exitCode 0)', async () => {
     mockRunBuild.mockResolvedValue(buildResult(0, false));
 
-    const env = await executeBuild('build', config, logger, detection);
+    const env = await executeBuild('build', config, logger, detection, workspace);
 
     expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
       expect.stringContaining('succeeded'),
@@ -206,7 +210,7 @@ describe('executeBuild', () => {
   it('真实失败(非取消)仍弹失败警告 (F2-1 回归)', async () => {
     mockRunBuild.mockResolvedValue(buildResult(2, false));
 
-    await executeBuild('build', config, logger, detection);
+    await executeBuild('build', config, logger, detection, workspace);
 
     expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(
       expect.stringContaining('failed with exit code 2'),
@@ -217,7 +221,7 @@ describe('executeBuild', () => {
   it('UBT 退出码非 0 仍返回 ok:true + data.exitCode 如实上报 (契约 BuildDone 语义)', async () => {
     mockRunBuild.mockResolvedValue(buildResult(2, false));
 
-    const env = await executeBuild('build', config, logger, detection);
+    const env = await executeBuild('build', config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: true, data: { mode: 'build', exitCode: 2 } });
     expect(env.error).toBeUndefined();
@@ -226,7 +230,7 @@ describe('executeBuild', () => {
   it('取消构建时只弹中性提示,不弹失败警告 (F2-1)', async () => {
     mockRunBuild.mockResolvedValue(buildResult(1, true));
 
-    const env = await executeBuild('build', config, logger, detection);
+    const env = await executeBuild('build', config, logger, detection, workspace);
 
     expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(t('cmd.buildCancelled'));
     expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
@@ -240,7 +244,7 @@ describe('executeBuild', () => {
   it('runBuild 返回错误时弹错误提示 (ok=false)', async () => {
     mockRunBuild.mockResolvedValue({ ok: false, error: new Error('spawn EINVAL') });
 
-    const env = await executeBuild('build', config, logger, detection);
+    const env = await executeBuild('build', config, logger, detection, workspace);
 
     expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
       expect.stringContaining('spawn EINVAL'),
@@ -252,7 +256,7 @@ describe('executeBuild', () => {
   it('[Wave2] 未选项目 → ok:false + PROJECT_NOT_DETECTED', async () => {
     mockResolveProjectOrPick.mockResolvedValue(undefined);
 
-    const env = await executeBuild('build', config, logger, detection);
+    const env = await executeBuild('build', config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'PROJECT_NOT_DETECTED' } });
     expect(mockRunBuild).not.toHaveBeenCalled();
@@ -261,7 +265,7 @@ describe('executeBuild', () => {
   it('[Wave2] 未选引擎 → ok:false + UBT_NOT_FOUND', async () => {
     mockResolveEngineOrPick.mockResolvedValue(undefined);
 
-    const env = await executeBuild('build', config, logger, detection);
+    const env = await executeBuild('build', config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'UBT_NOT_FOUND' } });
     expect(mockRunBuild).not.toHaveBeenCalled();
@@ -281,10 +285,10 @@ describe('executeBuild', () => {
     );
     mockRunBuild.mockResolvedValue(buildResult(0, false));
 
-    const p1 = executeBuild('build', config, logger, detection);
+    const p1 = executeBuild('build', config, logger, detection, workspace);
     try {
       // 第二次触发:应被守卫拦截,提示后直接返回
-      const env2 = await executeBuild('build', config, logger, detection);
+      const env2 = await executeBuild('build', config, logger, detection, workspace);
       await flushMicrotasks();
 
       // [F2-2] 核心断言:runBuild 只被调一次,且提示"已有构建在运行"
@@ -303,11 +307,11 @@ describe('executeBuild', () => {
   it('构建完成后守卫清空,可再次触发构建 (F2-2 回归)', async () => {
     mockRunBuild.mockResolvedValue(buildResult(0, false));
 
-    await executeBuild('build', config, logger, detection);
+    await executeBuild('build', config, logger, detection, workspace);
     expect(mockRunBuild).toHaveBeenCalledTimes(1);
 
     // 第一次已完成(buildInFlight 已清空),第二次正常启动
-    await executeBuild('build', config, logger, detection);
+    await executeBuild('build', config, logger, detection, workspace);
     expect(mockRunBuild).toHaveBeenCalledTimes(2);
     expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
       expect.stringContaining('succeeded'),
@@ -333,7 +337,7 @@ describe('executeBuild', () => {
     // [Wave2] Live Coding 的 envelope 原样透传
     mockExecuteLiveCoding.mockResolvedValue({ ok: true, marker: 'liveCoding' });
 
-    const env = await executeBuild('build', editorAwareConfig, logger, detection, undefined, false);
+    const env = await executeBuild('build', editorAwareConfig, logger, detection, workspace, false);
 
     expect(mockIsUnrealEditorRunning).toHaveBeenCalledTimes(1);
     expect(mockExecuteLiveCoding).toHaveBeenCalledTimes(1);
@@ -347,7 +351,7 @@ describe('executeBuild', () => {
       undefined,
     );
 
-    const env = await executeBuild('build', editorAwareConfig, logger, detection, undefined, false);
+    const env = await executeBuild('build', editorAwareConfig, logger, detection, workspace, false);
 
     expect(mockExecuteLiveCoding).not.toHaveBeenCalled();
     expect(mockRunBuild).not.toHaveBeenCalled();
@@ -360,9 +364,9 @@ describe('executeBuild', () => {
     mockRunBuild.mockResolvedValue(buildResult(0, false));
 
     // 关闭开关
-    await executeBuild('build', config, logger, detection, undefined, false);
+    await executeBuild('build', config, logger, detection, workspace, false);
     // silent 路径(MCP 调用)
-    await executeBuild('build', editorAwareConfig, logger, detection, undefined, true);
+    await executeBuild('build', editorAwareConfig, logger, detection, workspace, true);
 
     expect(mockIsUnrealEditorRunning).not.toHaveBeenCalled();
     expect(mockRunBuild).toHaveBeenCalledTimes(2);
@@ -372,8 +376,8 @@ describe('executeBuild', () => {
     mockIsUnrealEditorRunning.mockResolvedValue(true);
     mockRunBuild.mockResolvedValue(buildResult(0, false));
 
-    await executeBuild('rebuild', editorAwareConfig, logger, detection, undefined, false);
-    await executeBuild('clean', editorAwareConfig, logger, detection, undefined, false);
+    await executeBuild('rebuild', editorAwareConfig, logger, detection, workspace, false);
+    await executeBuild('clean', editorAwareConfig, logger, detection, workspace, false);
 
     expect(mockIsUnrealEditorRunning).not.toHaveBeenCalled();
     expect(mockRunBuild).toHaveBeenCalledTimes(2);
@@ -395,7 +399,7 @@ describe('executeBuild', () => {
       ]),
     );
 
-    await executeBuild('build', config, logger, detection);
+    await executeBuild('build', config, logger, detection, workspace);
 
     const snap = getLastBuildSnapshot();
     expect(snap).not.toBeNull();
@@ -409,7 +413,7 @@ describe('executeBuild', () => {
   it('UBT 脚本缺失时记录带 error 的失败快照', async () => {
     vi.mocked(fs.existsSync).mockReturnValue(false);
 
-    const env = await executeBuild('build', config, logger, detection);
+    const env = await executeBuild('build', config, logger, detection, workspace);
 
     const snap = getLastBuildSnapshot();
     expect(snap).not.toBeNull();
@@ -431,7 +435,7 @@ describe('executeBuild', () => {
       config,
       logger,
       detection,
-      undefined,
+      workspace,
       false,
       undefined,
       'Foo',
@@ -455,7 +459,7 @@ describe('executeBuild', () => {
   it('[add-002] 带 module 且构建失败:失败快照同样记录 module', async () => {
     mockRunBuild.mockResolvedValue(buildResult(2, false));
 
-    await executeBuild('build', config, logger, detection, undefined, false, undefined, 'Foo');
+    await executeBuild('build', config, logger, detection, workspace, false, undefined, 'Foo');
 
     const snap = getLastBuildSnapshot();
     expect(snap?.module).toBe('Foo');
@@ -465,7 +469,7 @@ describe('executeBuild', () => {
   it('[add-002] 不带 module:全链路与现状一致(UbtArgs/data/快照均无 module 键)', async () => {
     mockRunBuild.mockResolvedValue(buildResult(0, false));
 
-    const env = await executeBuild('build', config, logger, detection);
+    const env = await executeBuild('build', config, logger, detection, workspace);
 
     // buildUBTCommand 收到的对象精确无 module 键(toStrictEqual 严格比较)
     expect(mockBuildUBTCommand).toHaveBeenCalledWith({
@@ -494,7 +498,7 @@ describe('executeBuild', () => {
       config,
       logger,
       detection,
-      undefined,
+      workspace,
       false,
       undefined,
       'Foo',
@@ -517,7 +521,7 @@ describe('executeBuild', () => {
       config,
       logger,
       detection,
-      undefined,
+      workspace,
       false,
       undefined,
       'Foo',
@@ -535,7 +539,7 @@ describe('executeBuild', () => {
   it('[D8] 未选项目:补写失败快照(buildId 非空 + error 说明原因)', async () => {
     mockResolveProjectOrPick.mockResolvedValue(undefined);
 
-    await executeBuild('build', config, logger, detection);
+    await executeBuild('build', config, logger, detection, workspace);
 
     const snap = getLastBuildSnapshot();
     expect(snap).not.toBeNull();
@@ -549,7 +553,7 @@ describe('executeBuild', () => {
   it('[D8] 未选引擎:补写失败快照', async () => {
     mockResolveEngineOrPick.mockResolvedValue(undefined);
 
-    await executeBuild('build', config, logger, detection);
+    await executeBuild('build', config, logger, detection, workspace);
 
     const snap = getLastBuildSnapshot();
     expect(snap).not.toBeNull();
@@ -561,9 +565,9 @@ describe('executeBuild', () => {
   it('[D8] 每次构建的 buildId 互不相同(agent 可据此判断结果属于哪次尝试)', async () => {
     mockRunBuild.mockResolvedValue(buildResult(0, false));
 
-    await executeBuild('build', config, logger, detection);
+    await executeBuild('build', config, logger, detection, workspace);
     const first = getLastBuildSnapshot()?.buildId;
-    await executeBuild('build', config, logger, detection);
+    await executeBuild('build', config, logger, detection, workspace);
     const second = getLastBuildSnapshot()?.buildId;
 
     expect(first).toBeTruthy();
@@ -573,12 +577,12 @@ describe('executeBuild', () => {
 
   it('[D8] 早退快照覆盖旧快照(不会读到上一次成功构建的结果)', async () => {
     mockRunBuild.mockResolvedValue(buildResult(0, false));
-    await executeBuild('build', config, logger, detection);
+    await executeBuild('build', config, logger, detection, workspace);
     expect(getLastBuildSnapshot()!.ok).toBe(true);
 
     // 第二次构建早退 → 快照被失败结果覆盖
     mockResolveProjectOrPick.mockResolvedValue(undefined);
-    await executeBuild('build', config, logger, detection);
+    await executeBuild('build', config, logger, detection, workspace);
 
     expect(getLastBuildSnapshot()!.ok).toBe(false);
   });
@@ -595,10 +599,10 @@ describe('executeBuild', () => {
     );
     mockRunBuild.mockResolvedValue(buildResult(0, false));
 
-    const p1 = executeBuild('build', config, logger, detection);
+    const p1 = executeBuild('build', config, logger, detection, workspace);
     try {
       await flushMicrotasks();
-      const env2 = await executeBuild('build', config, logger, detection);
+      const env2 = await executeBuild('build', config, logger, detection, workspace);
       expect(env2).toMatchObject({ ok: false, error: { code: 'OPERATION_CANCELLED' } });
       // 被拒的这次尝试也有自己的 buildId 快照
       const snap = getLastBuildSnapshot();
@@ -618,7 +622,7 @@ describe('executeBuild', () => {
     );
     mockExecuteLiveCoding.mockResolvedValue({ ok: true, summary: 'live coding triggered' });
 
-    await executeBuild('build', editorAwareConfig, logger, detection, undefined, false);
+    await executeBuild('build', editorAwareConfig, logger, detection, workspace, false);
 
     const snap = getLastBuildSnapshot();
     expect(snap).not.toBeNull();
@@ -631,7 +635,7 @@ describe('executeBuild', () => {
   it('[D8] 构建结束后进行中标记被清除', async () => {
     mockRunBuild.mockResolvedValue(buildResult(0, false));
 
-    await executeBuild('build', config, logger, detection);
+    await executeBuild('build', config, logger, detection, workspace);
 
     expect(getInProgressBuildId()).toBeNull();
   });

@@ -20,6 +20,8 @@ describe.skipIf(!existsSync(resolve(__dirname, '../../../out/mcpServer.js')))(
     setMCPContext({
       config: { configuration: 'Development', target: 'Editor', platform: 'Win64' },
       logger,
+      // [Phase 6 批次5] MCPContext.workspace 已收紧为必填；ue_status 会读 engine/project
+      workspace: { project: null, engine: null },
     } as never);
 
     const bridge = new MCPBridgeServer(logger);

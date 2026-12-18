@@ -78,14 +78,20 @@ async function cleanupHelperDir(dir: string): Promise<boolean> {
 
 export async function executeUninstall(
   logger: Logger,
-  // [Phase 9 SSoT] 唯一真相源 workspace.projectDir——删除 detection 与 workspaceFolders 双真相源反模式
-  workspace?: WorkspaceState,
+  // [Phase 6 收敛] 命令层永远由 activateCommands 注入 workspace（激活时构造），
+  // 因此改为必填；项目未检测到的情形由 projectDir 判空覆盖。
+  workspace: WorkspaceState,
 ): Promise<Envelope<{ removed: string[] }>> {
   try {
     // [Phase 9 SSoT] 单一真相源；.clangd 路径用 WorkspaceState 派生
-    const root = workspace?.projectDir;
-    const clangdPath = workspace?.clangdConfigPath;
-    if (!root) {
+    const root = workspace.projectDir;
+    const clangdPath = workspace.clangdConfigPath;
+    const compileDbPath = workspace.projectCompileCommandsPath;
+    const helperDir = workspace.clangdHelperDir;
+    // [Phase 6 收敛] 这四条都由 projectDir 同源派生：projectDir 非空时它们必然非空。
+    // 这里用「不变量校验」而不是 `?? path.join(...)` 回退 —— 回退会拼出与 SSoT
+    // 不一致的猜测路径，且在 projectDir 缺失的场景下仍然错误地继续删文件。
+    if (!root || !clangdPath || !compileDbPath || !helperDir) {
       // 项目未检测到 → 契约错误码;UI 行为(警告弹窗)保持原样
       const msg = t('cmd.noWorkspaceRoot');
       void vscode.window.showWarningMessage(msg);
@@ -94,8 +100,12 @@ export async function executeUninstall(
 
     const targets: CleanupTarget[] = [
       // [Phase 9 SSoT] .clangd 路径用 WorkspaceState 派生，不走 path.join
-      { label: '.clangd', paths: [clangdPath ?? path.join(root, '.clangd')] },
-      { label: 'compile_commands.json', paths: [path.join(root, 'compile_commands.json')] },
+      { label: '.clangd', paths: [clangdPath] },
+      {
+        label: 'compile_commands.json',
+        // [Phase 12 SSoT] 项目本地 DB 路径走 WorkspaceState.projectCompileCommandsPath
+        paths: [compileDbPath],
+      },
       {
         // [M1] D12 起备份落在 `.vscode/uehelper-backup/<原文件名>` —— 路径取自
         // @clangd/workspaceBackup 的单一真相源。此前这里写的是 D12 之前的旧路径
@@ -133,7 +143,7 @@ export async function executeUninstall(
 
     // [F2-20/§8.8] .vscode/vscodeuehelper/ 不能整目录递归删除 —— addCompletions.h 与
     // addMacroCompletions.h 声明保留用户编辑。只删托管文件,保留这两个文件。
-    const helperDir = path.join(root, '.vscode', 'vscodeuehelper');
+    // [Phase 12 SSoT] helper 目录走 WorkspaceState.clangdHelperDir
     if (await cleanupHelperDir(helperDir)) {
       removed.push('.vscode/vscodeuehelper/');
     }

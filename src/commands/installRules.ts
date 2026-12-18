@@ -26,13 +26,13 @@ import { UE_HELPER_RULES_MDC, UE_HELPER_COPILOT_INSTRUCTIONS } from '../rules';
 
 export async function executeInstallRules(
   logger: Logger,
-  // [Phase 9 SSoT] 唯一真相源 workspace.projectDir——删除 detection 与 workspaceFolders 双真相源反模式
-  workspace?: WorkspaceState,
+  // [Phase 6 收敛] 命令层由 activateCommands 注入必填 workspace；未检测到项目由 projectDir 判空覆盖
+  workspace: WorkspaceState,
 ): Promise<Envelope> {
   // [envelope 对齐] 失败路径返回 errEnvelope(C8 目标口径 + 决策 D5);showWarning/弹窗
   // 行为保持原样。函数出口 catch:文件写入等未预期异常统一收口为 EC_INTERNAL_ERROR。
   try {
-    const root = workspace?.projectDir;
+    const root = workspace.projectDir;
     if (!root) {
       void vscode.window.showWarningMessage(t('cmd.noWorkspaceRoot'));
       // 无 projectDir ≈ 项目未检测到,取枚举内最接近码 PROJECT_NOT_DETECTED(缺口登记见报告)

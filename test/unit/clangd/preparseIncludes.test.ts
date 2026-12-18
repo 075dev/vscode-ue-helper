@@ -71,17 +71,15 @@ describe('resolvePreparseHeaders', () => {
 });
 
 describe('toIncludeFlags', () => {
-  it('将 header 列表转换为强制 include 标志（按平台区分）', () => {
+  it('将 header 列表转换为强制 include 标志（Windows /FI 单 token）', () => {
     const headers = ['/path/to/a.h', '/path/to/b.h'];
     const flags = toIncludeFlags(headers);
 
-    if (process.platform === 'win32') {
-      // Windows / clang-cl: MSVC 风格 /FI<path> 单 token，避免与 /Fo 多输入校验冲突
-      expect(flags).toEqual(['/FI/path/to/a.h', '/FI/path/to/b.h']);
-    } else {
-      // 非 Windows: GCC 风格 -include <path>
-      expect(flags).toEqual(['-include', '/path/to/a.h', '-include', '/path/to/b.h']);
-    }
+    // 产品仅支持 Windows / clang-cl：`toIncludeFlags` 固定输出 MSVC 原生
+    // `/FI<path>` 单 token（见源码文档：避免 -include 被 driver 当成第二个
+    // source，与 /Fo 多输入校验冲突）。这里不再按 process.platform 分支 ——
+    // 旧断言的「非 Windows → -include <path>」与实现契约不符。
+    expect(flags).toEqual(['/FI/path/to/a.h', '/FI/path/to/b.h']);
   });
 
   it('空列表返回空数组', () => {

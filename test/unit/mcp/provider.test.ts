@@ -92,7 +92,13 @@ describe('VS Code MCP provider', () => {
       context,
       config,
       logger,
-      mcpContext: { config, logger, detection: {} as DetectionHandles },
+      // [Phase 6 批次5] MCPContext.workspace 改为必填
+      mcpContext: {
+        config,
+        logger,
+        detection: {} as DetectionHandles,
+        workspace: {} as WorkspaceState,
+      },
     });
     const provider = vi
       .mocked(vscode.lm.registerMcpServerDefinitionProvider)
@@ -136,7 +142,13 @@ describe('VS Code MCP provider', () => {
       context,
       config,
       logger,
-      mcpContext: { config, logger, detection: {} as DetectionHandles },
+      // [Phase 6 批次5] MCPContext.workspace 改为必填
+      mcpContext: {
+        config,
+        logger,
+        detection: {} as DetectionHandles,
+        workspace: {} as WorkspaceState,
+      },
     });
     const provider = vi
       .mocked(vscode.lm.registerMcpServerDefinitionProvider)
@@ -184,7 +196,13 @@ describe('VS Code MCP provider', () => {
       context,
       config,
       logger,
-      mcpContext: { config, logger, detection: {} as DetectionHandles },
+      // [Phase 6 批次5] MCPContext.workspace 改为必填
+      mcpContext: {
+        config,
+        logger,
+        detection: {} as DetectionHandles,
+        workspace: {} as WorkspaceState,
+      },
     });
     const provider = vi
       .mocked(vscode.lm.registerMcpServerDefinitionProvider)

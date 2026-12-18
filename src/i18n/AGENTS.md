@@ -1,7 +1,7 @@
 <!-- Parent: ../AGENTS.md -->
 # i18n 模块 —— 中英双语字符串查找
 
-> 治理参考：`.specify/memory/constitution.md` §III（Localized, Observable, Resource-Safe UX）。所有用户可见字符串必须走 `t('key', params)`，**en 与 zh 双语同步**。本模块是宪法 §III 的双语可观测性的字面量落地层。
+> 治理参考：`.qiling/planning/context/constitution.md`（用户可见文案走 i18n：C6）。所有用户可见字符串必须走 `t('key', params)`，**en 与 zh 双语同步**。本模块是宪法 C6 的字面量落地层。
 
 ## 模块概述
 
@@ -15,7 +15,7 @@
 | `locales/en.json`     | 英文翻译字典（TypeScript `keyof typeof en` 强类型 key 集）                                                            |
 | `locales/zh.json`     | 中文翻译字典；key 集合必须与 `en.json` 严格一致                                                                        |
 
-## 关键约束（宪法 §III）
+## 关键约束（宪法 C6）
 
 - **`initI18n()` 必须在 Logger 创建之前调用**——`Logger` 内部可能输出 i18n 字符串（见 `src/extension.ts` 入口顺序）。
 - **所有用户可见字符串必须经 `t()`**：状态栏、QuickPick、通知、Problems 面板、Output Channel、webview、命令返回值。

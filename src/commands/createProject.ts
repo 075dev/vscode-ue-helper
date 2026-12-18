@@ -77,15 +77,17 @@ export async function executeCreateProject(
   config: Config,
   logger: Logger,
   detection: DetectionHandles,
+  // [Phase 6 批次5 收敛] 必填：命令层由 activateCommands / firstRunInit 注入
+  //（两处均为必填 workspace）。参数顺序调整为 workspace 在 clangdOps 之前 ——
+  // TS 不允许必填参数跟在可选参数之后。
+  workspace: WorkspaceState,
   clangdOps?: ClangdOps,
-  // [Phase 9 SSoT] 可选——为老调用方/test 留 fallback；生产 index.ts 必传
-  workspace?: WorkspaceState,
 ): Promise<Envelope> {
   logger.info('[createProject] invoked');
 
   // [契约对齐 C8/D5] 函数出口统一 catch:意外异常包装为 INTERNAL_ERROR envelope
   try {
-    return await runCreateProjectPipeline(config, logger, detection, clangdOps, workspace);
+    return await runCreateProjectPipeline(config, logger, detection, workspace, clangdOps);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     logger.error('[createProject] unexpected failure:', msg);
@@ -98,8 +100,9 @@ async function runCreateProjectPipeline(
   config: Config,
   logger: Logger,
   detection: DetectionHandles,
+  // [Phase 6 批次5 收敛] 必填：唯一调用方 executeCreateProject 已持有 workspace
+  workspace: WorkspaceState,
   clangdOps?: ClangdOps,
-  workspace?: WorkspaceState,
 ): Promise<Envelope> {
   // [Phase 11 SSoT] 选目标逻辑收敛到 @commands/_resolve
   const project = await resolveProjectOrPick({ detection, workspace });
@@ -132,9 +135,9 @@ async function runCreateProjectPipeline(
   // 否则 symlink 失败回退成独立副本时，helper 条目对 clangd 静默不可见。
   let linkPath = '';
   // 仅用于日志信息（createCompletionFiles 内部已有自己的路径派生）
-  // [Phase 11 SSoT] 走 WorkspaceState.clangdHelperDir；fallback 留给测试兼容
-  const customDir =
-    workspace?.clangdHelperDir ?? path.join(projectDir, '.vscode', 'vscodeuehelper');
+  // [Phase 11 SSoT] 走 WorkspaceState.clangdHelperDir；`??` 是可空 getter 兜底
+  //（projectDir 不可派生时为 null），不是「可选 workspace」双分支。
+  const customDir = workspace.clangdHelperDir ?? path.join(projectDir, '.vscode', 'vscodeuehelper');
 
   // === 5-step pipeline ===
   const results: { step: string; ok: boolean; detail: string }[] = [];
@@ -288,8 +291,9 @@ async function runCreateProjectPipeline(
         // 但在调用层显式跳过更清晰——fallback 路径不存在"符号链接"动作，
         // 显式分支让 step 2 的控制流与 UBT 正常路径对称。
         // [Phase 11 SSoT] 走 WorkspaceState.compileCommandsPath（单一真相源）
+        // `??` 是可空 getter 兜底（projectDir 不可派生时为 null）
         const expectedFallbackPath =
-          workspace?.compileCommandsPath ??
+          workspace.compileCommandsPath ??
           path.join(projectDir, '.vscode', 'vscodeuehelper', 'compile_commands.json');
         const isFallbackPath = path.resolve(jsonPath) === path.resolve(expectedFallbackPath);
 
@@ -322,7 +326,12 @@ async function runCreateProjectPipeline(
 
         // 🔧 补全缺失的 compile_commands.json 条目（新文件、头文件等）
         try {
-          const fillResult = await fillMissingCompileCommands(linkPath, project.path, logger);
+          const fillResult = await fillMissingCompileCommands(
+            linkPath,
+            // [Phase 6 批次3 收敛] 显式传项目根（等价于原 dirname(.uproject) 推导）
+            path.dirname(project.path),
+            logger,
+          );
           results.push({
             step: 'Fill missing compile_commands entries',
             ok: true,

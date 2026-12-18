@@ -40,7 +40,7 @@ if (!targetArg) {
 const target = path.resolve(targetArg);
 
 /**
- * 模拟 firstRunInit.ts 的 setInitializedInJsonc:
+ * 模拟 src/commands/firstRunInitJsonc.ts 的 setInitializedInJsonc:
  *   0. 抹除非对象形态 / settings 块外的 vscodeUEHelper 条目
  *   1. 已有 vscodeUEHelper 对象 → set initialized=true
  *   2. 有 settings 对象 → 在 settings 内插入 vscodeUEHelper

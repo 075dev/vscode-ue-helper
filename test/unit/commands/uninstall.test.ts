@@ -31,14 +31,20 @@ function createLoggerMock() {
   } as unknown as Logger;
 }
 
-/** 构造最小 workspace mock:只需 projectDir 与 clangdConfigPath 两个 getter */
-function makeWorkspace(root: string): WorkspaceState {
+/** 构造最小 workspace mock:只需 projectDir + 三个由它派生、用于删除的 getter */
+function makeWorkspace(root: string | null): WorkspaceState {
   return {
     get projectDir() {
       return root;
     },
     get clangdConfigPath() {
-      return path.join(root, '.clangd');
+      return root ? path.join(root, '.clangd') : null;
+    },
+    get projectCompileCommandsPath() {
+      return root ? path.join(root, 'compile_commands.json') : null;
+    },
+    get clangdHelperDir() {
+      return root ? path.join(root, '.vscode', 'vscodeuehelper') : null;
     },
   } as unknown as WorkspaceState;
 }
@@ -75,7 +81,8 @@ describe('executeUninstall', () => {
   });
 
   it('无工作区根目录 → 弹警告并返回 PROJECT_NOT_DETECTED envelope,不执行任何清理', async () => {
-    const result = await executeUninstall(createLoggerMock(), undefined);
+    // [Phase 6 收敛] workspace 已改为必填；「未检测到项目」由 projectDir 为 null 表达
+    const result = await executeUninstall(createLoggerMock(), makeWorkspace(null));
     // [Wave2 契约对齐] 无项目根 → 契约错误码 PROJECT_NOT_DETECTED
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('PROJECT_NOT_DETECTED');

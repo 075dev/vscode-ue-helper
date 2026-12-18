@@ -138,7 +138,9 @@ export function activate(context: vscode.ExtensionContext): Promise<void> {
     if (!hasShownWelcome) {
       void vscode.window.showInformationMessage(t('ui.welcome.real'), 'Open').then((choice) => {
         if (choice === 'Open') {
-          void showProjectInfo(config, logger, detection);
+          // [Phase 6 批次4 收敛] 欢迎弹窗此前未传 workspace，导致 showProjectInfo 只能走
+          // '(none)' 回退；激活时 workspace 已无条件构造，直接注入。
+          void showProjectInfo(config, logger, detection, workspace);
         }
       });
       void context.globalState.update('vscodeUEHelper.welcomed', true);

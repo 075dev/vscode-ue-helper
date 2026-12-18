@@ -183,7 +183,9 @@ export function activateClangd(
   config: Config,
   logger: Logger,
   detection: DetectionHandles,
-  workspace?: WorkspaceState,
+  // [Phase 6 批次6 收敛] 必填：唯一调用方 extension.ts 激活时无条件注入。
+  // 收敛后 ueLink 常驻启用、proxyManager 的 workspace 依赖也随之为必填。
+  workspace: WorkspaceState,
   clangdOps?: ClangdOps,
 ): ClangdHandles {
   const completionMode = new CompletionModeController(config);
@@ -207,21 +209,18 @@ export function activateClangd(
   //   - 内容预过滤：.h 不含反射宏 → 0ms
   //   - 5s 节流：连续保存合并成 1 次
   //   - 状态栏 `$(sync~spin) UHT…` 让用户知道在等而不是卡住
-  // [H1] ueLink 仅在 workspace 注入时启用 —— 无 workspace 是单元测试场景,
-  // 不应依赖 detection.ready 状态。生产路径（src/extension.ts）必传 workspace。
-  let ueLink: UeLinkManager | undefined;
-  if (workspace) {
-    ueLink = new UeLinkManager({ config, logger, workspace });
-    context.subscriptions.push(ueLink);
-    // 跟随 detection.ready 状态:project/engine 准备好后才接受保存事件;
-    // 未检测到 UE 项目时状态项隐身(与其他插件状态项一致)
-    void detection.ready.then((result) => {
-      ueLink?.setVisible(result.projects.length > 0);
-      logger.info(
-        `[H1] ueLinkManager armed, listening for onDidSaveTextDocument (projects=${result.projects.length})`,
-      );
-    });
-  }
+  // [H1] ueLink：保存 .h 后自动触发 UHT codegen。
+  // [Phase 6 批次6] workspace 必填后不再有「未注入」分支，ueLink 常驻启用。
+  const ueLink = new UeLinkManager({ config, logger, workspace });
+  context.subscriptions.push(ueLink);
+  // 跟随 detection.ready 状态:project/engine 准备好后才接受保存事件;
+  // 未检测到 UE 项目时状态项隐身(与其他插件状态项一致)
+  void detection.ready.then((result) => {
+    ueLink.setVisible(result.projects.length > 0);
+    logger.info(
+      `[H1] ueLinkManager armed, listening for onDidSaveTextDocument (projects=${result.projects.length})`,
+    );
+  });
 
   // [状态自愈] reload 后可能出现 isActive(clangd.path=launcher)但 enabled=false 的不一致状态
   // （历史 enable 因 clangd.restart 失败被误 rollback 留下）。clangd.path 已指向 launcher，
@@ -242,8 +241,7 @@ export function activateClangd(
   // P2-2: UE 反射诊断 linter（UCLASS 缺 GENERATED_BODY / 前缀违规 / UFUNCTION 多 RPC）
   const ueReflectionLinter = registerUeReflectionLinter();
 
-  // workspace 参数当前未使用（保留以备后续 stage 使用）
-  void workspace;
+  // workspace 已注入 UeLinkManager 与 ClangdProxyManager，无需再单独消费
 
   // detection.ready 完成后设置 projectPath/engineRoot，确保 toggle/rewrite 能定位 .clangd 写入位置
   // 并能解析 preparse header 中的 $(EngineRoot) 占位符。
@@ -379,5 +377,5 @@ export function activateClangd(
   });
 
   logger.info('[clangd] activated (status bar + perf ready)');
-  return { completionMode, proxyManager, ...(ueLink ? { ueLink } : {}) };
+  return { completionMode, proxyManager, ueLink };
 }

@@ -114,7 +114,11 @@ describe('IncrementalFileWatcher (Phase 7 PLAN B / per D-15/D-16/D-17)', () => {
     await new Promise<void>((r) => setTimeout(r, 150));
 
     expect(batches).toHaveLength(1);
-    expect(batches[0]!.totalLatencyMs).toBeGreaterThanOrEqual(100);
+    // setTimeout 与 performance.now() 走不同时钟源，容器 / 高负载下实际
+    // 回调时刻可能比 debounceMs 早零点几毫秒（实测 99.7ms）。留 5ms 容差：
+    // 仍然能区分「debounce 生效（≈100ms）」与「立即 flush（≈0ms）」。
+    const DEBOUNCE_JITTER_TOLERANCE_MS = 5;
+    expect(batches[0]!.totalLatencyMs).toBeGreaterThanOrEqual(100 - DEBOUNCE_JITTER_TOLERANCE_MS);
     expect(batches[0]!.totalLatencyMs).toBeLessThan(250);
     expect(batches[0]!.files).toHaveLength(3);
 

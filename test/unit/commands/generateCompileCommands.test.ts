@@ -19,6 +19,7 @@ import * as vscode from 'vscode';
 import type { Logger } from '@core/logger';
 import type { Config } from '@core/config';
 import type { DetectionHandles } from '@detection';
+import type { WorkspaceState } from '@core/workspace';
 import {
   createCompletionFiles as realCreateCompletionFiles,
   getCompletionHelperPath,
@@ -40,7 +41,7 @@ const mockReadCompileCommands = vi.fn<
   Promise<CompileCommandEntry[] | undefined>
 >();
 const mockComputeMissingEntries = vi.fn<
-  [entries: CompileCommandEntry[], projectPath: string, logger?: Logger],
+  [entries: CompileCommandEntry[], projectDir: string, logger?: Logger],
   Promise<{ result: { added: string[]; missing: string[]; scanned: number; roots: string[] }; entries: CompileCommandEntry[] }>
 >();
 const mockBuildHelperEntry = vi.fn<
@@ -59,11 +60,8 @@ vi.mock('@clangd', () => ({
   startModifyResponseFiles: (projectPath: string, logger?: Logger) =>
     mockStartModifyRsp(projectPath, logger),
   readCompileCommands: (jsonPath: string) => mockReadCompileCommands(jsonPath),
-  computeMissingEntries: (
-    entries: CompileCommandEntry[],
-    projectPath: string,
-    logger?: Logger,
-  ) => mockComputeMissingEntries(entries, projectPath, logger),
+  computeMissingEntries: (entries: CompileCommandEntry[], projectDir: string, logger?: Logger) =>
+    mockComputeMissingEntries(entries, projectDir, logger),
   buildCompletionHelperEntry: (entries: CompileCommandEntry[], helperPath: string) =>
     mockBuildHelperEntry(entries, helperPath),
   writeCompileCommandsAtomic: (jsonPath: string, entries: readonly CompileCommandEntry[]) =>
@@ -111,6 +109,12 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
   let logger: Logger;
   let config: Config;
   let detection: DetectionHandles;
+  /**
+   * [Phase 6 批次5] workspace 改为必填。mock 的 selected* 恒返回 undefined，
+   * 让选择解析继续走 detection.workspaceContext 的 legacy 分支 —— 与改前
+   * 「未注入 workspace」逐分支等价，断言无需改动。
+   */
+  let workspace: WorkspaceState;
 
   beforeEach(() => {
     // 重置所有 mock
@@ -160,6 +164,11 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
       }),
     } as unknown as DetectionHandles;
 
+    workspace = {
+      resolveSelectedProject: () => undefined,
+      resolveSelectedEngine: () => undefined,
+    } as unknown as WorkspaceState;
+
     // ---- 配置 mock 行为 ----
     mockGenerateCompileCommands.mockResolvedValue(JSON_PATH);
     mockLinkToWorkspaceRoot.mockResolvedValue(LINK_PATH);
@@ -197,7 +206,7 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
   /*  [D14] 补齐缺失条目 + 注入 completionHelper 合并成一次原子写        */
   /* ================================================================ */
   it('[D14][MAJOR-2] 读的是 linkPath,写的是解析出的真实目标,且只写一次', async () => {
-    await executeGenerateCompileCommands(config, logger, detection);
+    await executeGenerateCompileCommands(config, logger, detection, workspace);
 
     // 读：linkPath（clangd 的 CompilationDatabase 实际位置）
     expect(mockReadCompileCommands).toHaveBeenCalledWith(LINK_PATH);
@@ -213,7 +222,7 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
   /*  绿测：helper 条目与补齐条目合并进同一次写                            */
   /* ================================================================ */
   it('[D14] helper 条目与补齐后的条目合并进同一次写', async () => {
-    await executeGenerateCompileCommands(config, logger, detection);
+    await executeGenerateCompileCommands(config, logger, detection, workspace);
 
     expect(mockComputeMissingEntries).toHaveBeenCalledTimes(1);
     expect(mockBuildHelperEntry).toHaveBeenCalledTimes(1);
@@ -230,7 +239,7 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
     const customLinkPath = 'C:\\UEProjects\\MyGame\\custom\\compile_commands.json';
     mockLinkToWorkspaceRoot.mockResolvedValue(customLinkPath);
 
-    await executeGenerateCompileCommands(config, logger, detection);
+    await executeGenerateCompileCommands(config, logger, detection, workspace);
 
     expect(mockReadCompileCommands).toHaveBeenCalledWith(customLinkPath);
   });
@@ -330,7 +339,7 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
       });
 
       // When: 执行命令管线。
-      await executeGenerateCompileCommands(config, logger, detection);
+      await executeGenerateCompileCommands(config, logger, detection, workspace);
 
       // Then: helper entry 落在 **clangd 实际读取的那份**（linkPath）。
       //
@@ -359,7 +368,7 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
   it('写盘失败时显示错误而不报告 compile_commands 更新成功', async () => {
     mockWriteCompileCommandsAtomic.mockRejectedValue(new Error('disk full'));
 
-    const env = await executeGenerateCompileCommands(config, logger, detection);
+    const env = await executeGenerateCompileCommands(config, logger, detection, workspace);
 
     expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
       expect.stringContaining('Failed to generate compile_commands.json'),
@@ -373,7 +382,7 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
 
   // [Wave2 envelope 对齐] 成功路径 → ok:true + data.linkPath
   it('成功完成 → ok:true + data.linkPath(envelope 对齐)', async () => {
-    const env = await executeGenerateCompileCommands(config, logger, detection);
+    const env = await executeGenerateCompileCommands(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: true, data: { linkPath: LINK_PATH } });
     expect(env.error).toBeUndefined();
@@ -382,9 +391,16 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
   // [add-004 / D9] quiet 形态:后台自动重建——隐含 silent,全程无弹窗,envelope 语义不变
   describe('quiet 形态(add-004 / D9 自动重建)', () => {
     it('quiet=true → 跳过 picker、无任何弹窗、管线照常执行、ok:true + linkPath', async () => {
-      const env = await executeGenerateCompileCommands(config, logger, detection, undefined, false, {
-        quiet: true,
-      });
+      const env = await executeGenerateCompileCommands(
+        config,
+        logger,
+        detection,
+        workspace,
+        false,
+        {
+          quiet: true,
+        },
+      );
 
       // 隐含 silent:无 picker
       expect(mockPickProject).not.toHaveBeenCalled();
@@ -403,9 +419,16 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
     it('quiet=true 管线失败 → 无错误弹窗但落失败日志,ok:false + BUILD_FAILED', async () => {
       mockGenerateCompileCommands.mockRejectedValue(new Error('UBT exploded'));
 
-      const env = await executeGenerateCompileCommands(config, logger, detection, undefined, false, {
-        quiet: true,
-      });
+      const env = await executeGenerateCompileCommands(
+        config,
+        logger,
+        detection,
+        workspace,
+        false,
+        {
+          quiet: true,
+        },
+      );
 
       expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
       // 评审 F-1:无人值守失败必须落日志可排障
@@ -430,9 +453,16 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
         }),
       } as unknown as DetectionHandles;
 
-      const env = await executeGenerateCompileCommands(config, logger, detection, undefined, false, {
-        quiet: true,
-      });
+      const env = await executeGenerateCompileCommands(
+        config,
+        logger,
+        detection,
+        workspace,
+        false,
+        {
+          quiet: true,
+        },
+      );
 
       expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
       expect(env).toMatchObject({ ok: false, error: { code: 'PROJECT_NOT_DETECTED' } });
@@ -443,11 +473,13 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
   /*  绿测：[D14] 补齐条目也基于 linkPath 读到的内容                       */
   /* ================================================================ */
   it('[D14] 补齐缺失条目基于 linkPath 读到的内容计算', async () => {
-    await executeGenerateCompileCommands(config, logger, detection);
+    await executeGenerateCompileCommands(config, logger, detection, workspace);
 
     expect(mockReadCompileCommands).toHaveBeenCalledWith(LINK_PATH);
     expect(mockComputeMissingEntries).toHaveBeenCalledTimes(1);
-    expect(mockComputeMissingEntries.mock.calls[0]?.[1]).toBe(PROJECT_PATH);
+    // [Phase 6 批次3] computeMissingEntries 第二个参数改为「项目根」——
+    // 即所选项目的 .uproject 所在目录（原实现内部用同一表达式推导）。
+    expect(mockComputeMissingEntries.mock.calls[0]?.[1]).toBe(path.dirname(PROJECT_PATH));
   });
 
   // [F2-18/E5] 多项目时取消 QuickPick → 直接返回,不再静默落到 projects[0] 执行
@@ -469,7 +501,7 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
       }),
     } as unknown as DetectionHandles;
 
-    const env = await executeGenerateCompileCommands(config, logger, detection);
+    const env = await executeGenerateCompileCommands(config, logger, detection, workspace);
 
     expect(mockGenerateCompileCommands).not.toHaveBeenCalled();
     expect(mockLinkToWorkspaceRoot).not.toHaveBeenCalled();
@@ -482,7 +514,7 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
   it('单项目时取消 QuickPick 自动选中唯一项目(F2-18/E5)', async () => {
     mockPickProject.mockResolvedValue(undefined as never);
     // 默认 beforeEach 的 detection.ready 只有 1 个项目
-    await executeGenerateCompileCommands(config, logger, detection);
+    await executeGenerateCompileCommands(config, logger, detection, workspace);
 
     expect(mockGenerateCompileCommands).toHaveBeenCalled();
     expect(mockWriteCompileCommandsAtomic).toHaveBeenCalled();
@@ -504,7 +536,7 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
       }),
     } as unknown as DetectionHandles;
 
-    const env = await executeGenerateCompileCommands(config, logger, detection);
+    const env = await executeGenerateCompileCommands(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'PROJECT_NOT_DETECTED' } });
     expect(mockGenerateCompileCommands).not.toHaveBeenCalled();
@@ -527,7 +559,7 @@ describe('executeGenerateCompileCommands (linkPath 传递)', () => {
       }),
     } as unknown as DetectionHandles;
 
-    const env = await executeGenerateCompileCommands(config, logger, detection);
+    const env = await executeGenerateCompileCommands(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'UBT_NOT_FOUND' } });
     expect(mockGenerateCompileCommands).not.toHaveBeenCalled();

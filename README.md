@@ -20,7 +20,7 @@ in Chinese by convention.
 | 3     | ✅     | clangd IntelliSense, `compile_commands.json`, `.clangd` config, preparse includes, workspace backup          |
 | 4     | ✅     | Status bar, QuickPick pickers, **28 commands**                                                               |
 | 5     | ✅     | VS Code MCP Provider for Copilot Chat, AI agent rules                                                         |
-| 6     | ✅     | Unit tests (Vitest, 1500+ tests), CI-ready scripts                                                            |
+| 6     | ✅     | Unit tests (Vitest, 1500+ tests) + GitHub Actions 门禁（typecheck / lint / test:unit）                         |
 | 7     | ✅     | clangd LSP proxy + control panel webview + preparse cache, perf instrumentation                              |
 | 8     | ✅     | `WorkspaceState`（36 callers）+ `ClangdOps`（22 callers）统一架构、Phase 7/8/9 SSoT 收束                     |
 | 9     | ✅     | 2026-09 生态调研吸收：编辑器感知构建、新增文件提示、MCP 9 工具、NOLINT、format/tidy 脚手架、复制 UBT 命令    |
@@ -243,11 +243,11 @@ Settings live under the `vscodeUEHelper.*` namespace.
 ## Development
 
 ```bash
-npm run build              # esbuild → out/extension.js (~1.6mb) + out/clangdProxy.js (~257kb) + launcher scripts
+npm run build              # esbuild → out/extension.js (~1.6mb) + out/clangdProxy.js (~257kb) + out/mcpServer.js + launcher 脚本 (out/launcher/proxy-launcher.bat)
 npm run typecheck          # tsc --noEmit
 npm run lint               # ESLint src test
 npm run format:check       # Prettier
-npm run test:unit          # Vitest (1553 tests / 127 files, coverage ≥ 75/70/70/75)
+npm run test:unit          # Vitest (1558 tests / 127 files, 1 skipped; coverage thresholds 75/70/70/75)
 npm run test:e2e           # VS Code Extension Development Host e2e (首次需 npm i --no-save --no-package-lock mocha@10)
 npm run package            # vsce package → .vsix
 npm run perf:baseline      # LSP proxy overhead sample → .vscode/clangd-perf-cache/proxy-baseline.json
@@ -275,7 +275,7 @@ src/
 ├── parsers/                     # MSVC, UBT, linker, uproject JSON
 ├── ui/                          # Status bar, QuickPick, control panel webview
 ├── commands/                    # 28 command handlers
-├── mcp/                         # MCP server (auto-enabled in Cursor)
+├── mcp/                         # MCP provider + stdio server (gated by useMCP)
 ├── rules/                       # AI agent rule generators
 └── i18n/                        # en.json + zh.json
 ```

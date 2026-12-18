@@ -148,7 +148,7 @@ describe('[D1] fillMissing 克隆条目必须改命令串', () => {
 
     const { result, entries: next } = await computeMissingEntries(
       entries,
-      path.join(f.projectDir, 'MyGame.uproject'),
+      f.projectDir,
       makeLogger(),
     );
 
@@ -178,7 +178,7 @@ describe('[D1] fillMissing 克隆条目必须改命令串', () => {
 
     const { result, entries: next } = await computeMissingEntries(
       entries,
-      path.join(f.projectDir, 'MyGame.uproject'),
+      f.projectDir,
       makeLogger(),
     );
 
@@ -207,7 +207,7 @@ describe('[D1] fillMissing 克隆条目必须改命令串', () => {
 
     const { result, entries: next } = await computeMissingEntries(
       entries,
-      path.join(f.projectDir, 'MyGame.uproject'),
+      f.projectDir,
       makeLogger(),
     );
 
@@ -277,11 +277,7 @@ describe('[D14] 原子写与合并一次写', () => {
     const read = await readCompileCommands(f.localDbPath).catch(() => undefined);
     expect(read).toBeUndefined();
 
-    const filled = await computeMissingEntries(
-      entries,
-      path.join(f.projectDir, 'MyGame.uproject'),
-      makeLogger(),
-    );
+    const filled = await computeMissingEntries(entries, f.projectDir, makeLogger());
     const withHelper = buildCompletionHelperEntry(
       filled.entries,
       'C:\\helper\\completionHelper.cpp',
@@ -329,11 +325,7 @@ describe('[D2] fingerprint 快路径不吞自动刷新', () => {
     );
 
     const entries = await readCompileCommands(dbPath);
-    const { result } = await computeMissingEntries(
-      entries!,
-      path.join(f.projectDir, 'MyGame.uproject'),
-      makeLogger(),
-    );
+    const { result } = await computeMissingEntries(entries!, f.projectDir, makeLogger());
 
     // 新增的 .cpp 被算出来 → 上层据此判定 DB 过期 → 强制 UBT
     expect(result.added).toContain(newFile);
@@ -361,11 +353,7 @@ describe('[D2] fingerprint 快路径不吞自动刷新', () => {
     );
 
     const before = (await readCompileCommands(dbPath))!.length;
-    const result = await fillMissingCompileCommands(
-      dbPath,
-      path.join(f.projectDir, 'MyGame.uproject'),
-      makeLogger(),
-    );
+    const result = await fillMissingCompileCommands(dbPath, f.projectDir, makeLogger());
     const after = (await readCompileCommands(dbPath))!.length;
 
     expect(result?.added).toContain(newFile);
@@ -453,11 +441,7 @@ describe('[MAJOR-2] 写入目标解析', () => {
     // 模拟 generateCompileCommands Step 4：读 linkPath → 算补齐 → 写真实目标
     const linkPath = f.helperDbPath;
     const dbEntries = await readCompileCommands(linkPath);
-    const { entries: filled } = await computeMissingEntries(
-      dbEntries!,
-      path.join(f.projectDir, 'MyGame.uproject'),
-      makeLogger(),
-    );
+    const { entries: filled } = await computeMissingEntries(dbEntries!, f.projectDir, makeLogger());
     const writeTarget = await resolveCompileCommandsWriteTarget(linkPath);
     await writeCompileCommandsAtomic(writeTarget, filled);
 
@@ -490,11 +474,7 @@ describe('[MAJOR-2] 写入目标解析', () => {
     }
 
     const dbEntries = await readCompileCommands(f.helperDbPath);
-    const { entries: filled } = await computeMissingEntries(
-      dbEntries!,
-      path.join(f.projectDir, 'MyGame.uproject'),
-      makeLogger(),
-    );
+    const { entries: filled } = await computeMissingEntries(dbEntries!, f.projectDir, makeLogger());
     const writeTarget = await resolveCompileCommandsWriteTarget(f.helperDbPath);
     await writeCompileCommandsAtomic(writeTarget, filled);
 

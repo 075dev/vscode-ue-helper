@@ -194,13 +194,20 @@ describe('computeLightFingerprint', () => {
     await fs.mkdir(pluginDir, { recursive: true });
     const uplugin = path.join(pluginDir, 'MyPlugin.uplugin');
 
+    const before = await computeLightFingerprint(tmpDir);
+
     // 新增 .uplugin → light 指纹变化（文件集合扩展）
     await fs.writeFile(uplugin, '{"Version": 1}', 'utf-8');
-    const fp1 = await computeLightFingerprint(tmpDir);
+    const afterCreate = await computeLightFingerprint(tmpDir);
+    expect(afterCreate).not.toBe(before);
 
-    await fs.writeFile(uplugin, '{"Version": 2}', 'utf-8');
-    const fp2 = await computeLightFingerprint(tmpDir);
-    expect(fp2).not.toBe(fp1);
+    // 变更 .uplugin → light 指纹变化。light 指纹只吃 (path, mtime, size) 元组
+    // （见 computeLightFingerprint 文档），所以这里显式推进 mtime，避免依赖
+    // 文件系统时间戳精度 / 同一毫秒内两次写入导致的偶发相等。
+    const later = new Date(Date.now() + 10_000);
+    await fs.utimes(uplugin, later, later);
+    const afterTouch = await computeLightFingerprint(tmpDir);
+    expect(afterTouch).not.toBe(afterCreate);
   });
 
   it('[W11/F2-5] 引擎 Build.version 变更触发 light fingerprint 变化（engineRoot 参数）', async () => {
@@ -211,7 +218,10 @@ describe('computeLightFingerprint', () => {
 
     try {
       const fp1 = await computeLightFingerprint(tmpDir, engineRoot);
-      await fs.writeFile(buildVersion, '{"MajorVersion":6}', 'utf-8');
+      // 同上：light 指纹只看元数据，显式推进 mtime 保证确定性，
+      // 不依赖文件系统时间戳精度 / 同一毫秒内两次写入。
+      const later = new Date(Date.now() + 10_000);
+      await fs.utimes(buildVersion, later, later);
       const fp2 = await computeLightFingerprint(tmpDir, engineRoot);
       expect(fp2).not.toBe(fp1);
     } finally {

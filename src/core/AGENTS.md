@@ -1,7 +1,7 @@
 <!-- Parent: ../../AGENTS.md -->
 # core 模块 —— 横切基础设施
 
-> 治理参考：`.specify/memory/constitution.md`。Core 是宪法 §II 的“真相源交付层”：派生路径统一由 `WorkspaceState` 暴露；`.clangd` 操作由依赖 `WorkspaceState` 的 `@clangd/clangdOps` 暴露；`registerCommand` 提供命令生命周期管理。业务层（含命令 / UI / MCP / 设置监听）必须走这些 API；ESLint `no-restricted-syntax` / `no-restricted-imports` 负责锁定绕过路径。
+> 治理参考：`.qiling/planning/context/constitution.md`。Core 是宪法 §II 的“真相源交付层”：派生路径统一由 `WorkspaceState` 暴露；`.clangd` 操作由依赖 `WorkspaceState` 的 `@clangd/clangdOps` 暴露；`registerCommand` 提供命令生命周期管理。业务层（含命令 / UI / MCP / 设置监听）必须走这些 API；ESLint `no-restricted-syntax` / `no-restricted-imports` 负责锁定绕过路径。
 
 **重要**：无 `index.ts` 是**设计如此**，**不要新建**。所有调用通过 `@core/<name>` 路径别名（见宪法 Additional Constraints："相对导入禁止当存在 alias"）。
 

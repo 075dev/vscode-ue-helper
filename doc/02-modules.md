@@ -2,7 +2,7 @@
 
 > 每个模块的入口、文件清单、关键类型/函数、外部依赖。
 > 进入具体模块开发前先读对应 `src/<module>/AGENTS.md`。
-> 本指南受 [`.specify/memory/constitution.md`](../../.specify/memory/constitution.md) 治理；架构边界、单一真相源、双语 UX、模块前缀日志、资源释放、原子写、验证门禁、依赖纪律按宪法 II–V 执行。
+> 本指南受 [`.qiling/planning/context/constitution.md`](../.qiling/planning/context/constitution.md) 治理（实际条款为 C1–C8）。下面这些架构边界（单一真相源、模块前缀日志、资源释放、原子写、依赖纪律）是仓库既有约定；新增/修改须同时满足宪法 C1–C8（路径与依赖以 C5 技术栈红线为准）。
 
 ## 1. `src/core/` —— 基础设施
 
@@ -108,12 +108,12 @@ export interface DetectionResult {
 
 ## 3. `src/build/` —— UBT 构建与 Live Coding
 
-依赖 `@core` / `@detection` / `@parsers`。
+依赖 `@core` / `@detection`；MSVC / UBT 解析器通过相对路径 `../parsers/*` 导入（`tsconfig.json` 未配置 `@parsers` 别名）。
 
 | 文件/目录         | 职责                                                                                                                                                |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ubt.ts`          | 构造 UBT 命令行；`buildUBTCommand` / `resolveUBTPath` / `resolveUBTTarget` / `resolveEditorPath` / `resolveLiveCodingCmd`                           |
-| `buildRunner.ts`  | 实际跑 UBT 进程（用 `execa`），流式 stdout/stderr，把 MSVC 诊断推到 Problems 面板                                                                   |
+| `buildRunner.ts`  | 实际跑 UBT 进程（`node:child_process` + `@core/subprocessRegistry` 统一收口），流式 stdout/stderr，把 MSVC 诊断推到 Problems 面板                                                                   |
 | `taskProvider.ts` | `UBTTaskProvider` 实现 `vscode.TaskProvider` 接口，提供 `ue` 类型任务                                                                               |
 | `liveCoding.ts`   | 触发 UE Live Coding 热重载（仅 Windows + MSVC）                                                                                                     |
 | `launchEditor.ts` | 启动 Unreal Editor —— **Windows-only**：直接 `spawn` `UnrealEditor.exe`（不经 shell；路径含空格或 `&` 也能正确启动）                                               |

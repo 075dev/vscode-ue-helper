@@ -1,7 +1,7 @@
 <!-- Parent: ../AGENTS.md -->
 # parsers 模块 —— 纯函数诊断 / 配置解析器
 
-> 治理参考：`.specify/memory/constitution.md` §II（Single Sources of Truth）。本模块是**纯函数层**——无 vscode API 依赖（除读文件），不持状态，不写文件。负责把 UBT / MSVC / 链接器 / `.uproject` 的输出解析成结构化数据，供 `build` / `ui` / `commands` 消费。
+> 治理参考：`.qiling/planning/context/constitution.md` §II（Single Sources of Truth）。本模块是**纯函数层**——无 vscode API 依赖（除读文件），不持状态，不写文件。负责把 UBT / MSVC / 链接器 / `.uproject` 的输出解析成结构化数据，供 `build` / `ui` / `commands` 消费。
 
 ## 模块概述
 

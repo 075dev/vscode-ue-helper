@@ -15,6 +15,18 @@ import { createCompletionFiles, getCompletionHelperPath } from '@clangd/completi
 import { defaultClangdConfig, renderClangdConfig } from '../../../src/clangd/clangdConfig';
 import { getUeClangdCompatPath } from '@clangd/ueClangdCompat';
 import { diagnoseProject } from '@clangd/diagnoseProject';
+import type { WorkspaceState } from '@core/workspace';
+
+/**
+ * [Phase 6 批次4] workspace 改为必填；clangdConfigPath 取 `dirname(.uproject)`，
+ * 与改前「未注入 workspace 时的回退路径」逐字节一致，engineVersion 仍为 null。
+ */
+function makeWorkspace(projectPath: string): WorkspaceState {
+  return {
+    clangdConfigPath: path.join(path.dirname(projectPath), '.clangd'),
+    engineVersion: null,
+  } as unknown as WorkspaceState;
+}
 
 type FixtureOptions = {
   readonly writeClangd?: boolean;
@@ -106,7 +118,7 @@ describe('diagnoseProject', () => {
   it('Given 缺失 .clangd When 诊断 Then 报告 clangdConfig 失败', async () => {
     const fixture = await createFixture({ writeClangd: false });
     try {
-      const report = await diagnoseProject(fixture.projectPath);
+      const report = await diagnoseProject(fixture.projectPath, makeWorkspace(fixture.projectPath));
       expect(report.overallStatus).toBe('error');
       expect(failedCheckNames(report)).toContain('clangdConfig');
     } finally {
@@ -126,7 +138,7 @@ describe('diagnoseProject', () => {
     });
     const fixture = await createFixture({ clangdText });
     try {
-      const report = await diagnoseProject(fixture.projectPath);
+      const report = await diagnoseProject(fixture.projectPath, makeWorkspace(fixture.projectPath));
       expect(failedCheckNames(report)).toContain('forcedIncludes');
     } finally {
       await removeFixture(fixture);
@@ -146,7 +158,7 @@ describe('diagnoseProject', () => {
       }),
     });
     try {
-      const report = await diagnoseProject(fixture.projectPath);
+      const report = await diagnoseProject(fixture.projectPath, makeWorkspace(fixture.projectPath));
       expect(failedCheckNames(report)).toContain('compileCommands');
     } finally {
       await removeFixture(fixture);
@@ -156,7 +168,7 @@ describe('diagnoseProject', () => {
   it('Given 缺少 completionHelper.cpp 条目 When 诊断 Then 报告 completionHelperEntry 失败', async () => {
     const fixture = await createFixture({ includeCompletionHelperEntry: false });
     try {
-      const report = await diagnoseProject(fixture.projectPath);
+      const report = await diagnoseProject(fixture.projectPath, makeWorkspace(fixture.projectPath));
       expect(failedCheckNames(report)).toContain('completionHelperEntry');
     } finally {
       await removeFixture(fixture);
@@ -166,7 +178,7 @@ describe('diagnoseProject', () => {
   it('Given 缺少系统 include flags When 诊断 Then 报告 systemIncludeFlags 失败', async () => {
     const fixture = await createFixture({ addSystemIncludes: false });
     try {
-      const report = await diagnoseProject(fixture.projectPath);
+      const report = await diagnoseProject(fixture.projectPath, makeWorkspace(fixture.projectPath));
       expect(failedCheckNames(report)).toContain('systemIncludeFlags');
     } finally {
       await removeFixture(fixture);
@@ -176,9 +188,9 @@ describe('diagnoseProject', () => {
   it('Given 完整临时项目 When 诊断 Then 所有必需项 all ok', async () => {
     const fixture = await createFixture();
     try {
-      const report = await diagnoseProject(fixture.projectPath);
+      const report = await diagnoseProject(fixture.projectPath, makeWorkspace(fixture.projectPath));
       expect(report.overallStatus).toBe('ok');
-      // [UE 版本能力矩阵] 未注入 workspace 时拿不到引擎版本 → 该两项为 skip(非失败)。
+      // [UE 版本能力矩阵] mock 的 engineVersion 为 null → 该两项为 skip(非失败)。
       // skip 表示「无法判定」而不是「不通过」,故不计入失败项。
       expect(
         report.checks.every((check) => check.status === 'pass' || check.status === 'skip'),
@@ -192,7 +204,7 @@ describe('diagnoseProject', () => {
     const fixture = await createFixture({ clangdText: 'CompileFlags: [unterminated' });
     try {
       await fs.writeFile(fixture.compileCommandsPath, '{bad json', 'utf-8');
-      const report = await diagnoseProject(fixture.projectPath);
+      const report = await diagnoseProject(fixture.projectPath, makeWorkspace(fixture.projectPath));
       expect(report.overallStatus).toBe('error');
       expect(failedCheckNames(report)).toContain('clangdConfig');
       expect(failedCheckNames(report)).toContain('compileCommandsJson');

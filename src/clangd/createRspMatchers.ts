@@ -17,7 +17,6 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import type { WorkspaceState } from '@core/workspace';
 
 /**
  * rsp 匹配器条目。
@@ -45,14 +44,18 @@ export interface RspMatcher {
  * @param enginePath UE 引擎根目录的绝对路径
  * @param logger 可选的日志记录器
  * @returns rsp 匹配器数组
+ *
+ * [Phase 6 批次3 收敛] 删除可选 `workspace` 参数：唯一生产调用点
+ * （`commands/createProject.ts`）只持有被选中项目的 `.uproject` 路径，从未注入
+ * workspace；路径根必须保持 `dirname(.uproject)`（`.uproject` 可能在子目录，
+ * `workspace.projectDir` 未必相等），因此直接由 projectPath 派生。
  */
 export async function startCreateRspMatchers(
   projectPath: string,
   enginePath: string,
   logger?: { info: (msg: string) => void; warn: (msg: string) => void },
-  workspace?: WorkspaceState,
 ): Promise<RspMatcher[]> {
-  const projectDir = workspace?.projectDir ?? path.dirname(projectPath);
+  const projectDir = path.dirname(projectPath);
 
   // 步骤 1：找到 rsp 目录
   const rspDir = await findRspDirForMatchers(projectDir);

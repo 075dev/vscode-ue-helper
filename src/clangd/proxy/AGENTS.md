@@ -1,7 +1,7 @@
 <!-- Parent: ../AGENTS.md -->
 # clangd/proxy —— 独立 LSP 代理 CLI 进程
 
-> 治理参考：`.specify/memory/constitution.md`。Proxy 子进程必须满足宪法 §III（Localized, Observable, Resource-Safe UX）：**`stdout` 只承载 LSP 协议帧**，所有诊断 / 日志 / 通知走独立通道（stderr / OutputChannel / 文件 tail）；还必须满足宪法 §I（Windows-First Unreal Scope）+ §V（Minimal, Traceable, Reversible Evolution）：本 bundle 严禁引入 `vscode` 依赖，避免与宿主耦合。
+> 治理参考：`.qiling/planning/context/constitution.md`。Proxy 子进程必须满足宪法 §III（Localized, Observable, Resource-Safe UX）：**`stdout` 只承载 LSP 协议帧**，所有诊断 / 日志 / 通知走独立通道（stderr / OutputChannel / 文件 tail）；还必须满足宪法 C5（技术栈红线：平台 win32）+ §V（Minimal, Traceable, Reversible Evolution）：本 bundle 严禁引入 `vscode` 依赖，避免与宿主耦合。
 
 **特殊形态**：本目录**不由本插件主进程加载**。它是一个**独立 Node 子进程**，通过 `clangd.vscode` 扩展（用户另装）以 `clangd.path` 指向我们生成的 launcher 启动。
 
@@ -9,14 +9,15 @@
 
 | 产物                              | 来源                                     | 用途                                                |
 | --------------------------------- | ---------------------------------------- | --------------------------------------------------- |
-| `out/clangdProxy.js`              | esbuild **第二** bundle（`cli.ts` 入口） | 实际 Node 脚本                                      |
-| `out/launcher/proxy-launcher.bat` | esbuild 自动生成                         | Windows 启动器（设置 `useScriptAsExecutable=true`） |
-| `out/launcher/proxy-launcher.sh`  | esbuild 自动生成 + chmod 755             | Unix 启动器（Windows chmod 失败被吞）               |
+| `out/clangdProxy.js`              | esbuild 三个 bundle 中的 proxy bundle（`cli.ts` 入口，构建顺序第二个） | 实际 Node 脚本                                      |
+| `out/launcher/proxy-launcher.bat` | esbuild 自动生成                         | Windows 启动器（设置 `useScriptAsExecutable=true`）；Node 运行时按 `VSCODE_UE_HELPER_NODE` → `Code.exe` → PATH `node` 三级解析 |
+
+> Unix 的 `proxy-launcher.sh` 已随 Windows-only 收敛删除（esbuild 只写 `.bat`）。
 
 **禁止**：
 
 - 给本目录加 `index.ts` —— 外部 clangd 扩展直接调 `cli.ts` bundle，barrel 无意义。
-- 引入 `vscode` 模块依赖（本 bundle 在 esbuild 中 `external: []`，zero-deps on vscode）—— 违反宪法 §V（minimal dependencies）与 §III（lifecycle ownership）。
+- 引入 `vscode` 模块依赖（本 bundle 在 esbuild 中 `external: []`，zero-deps on vscode）—— 违反宪法 C5（依赖纪律）与 §III（lifecycle ownership）。
 - i18n 入口放这里 —— stdio 进程不应依赖 `vscode.OutputChannel`；走 `proxyLogTailer.ts` + 文件 log + stderr 三通道。
 
 ## 核心组件
@@ -57,7 +58,7 @@
 ### 未知参数不致命（`cliArgs.ts` → `parseArgs`）
 
 - `parseArgs` 返回 `{ options, errors, warnings }` 三段：**只有 `errors` 非空才致命退出**；未知参数进 `warnings` —— 记一条警告后**忽略并继续运行**。
-- launcher 是 `node "...\clangdProxy.js" %*`，参数原样过 `cmd.exe` —— 含空格的路径（`C:\Program Files\LLVM\bin\clangd.exe`、`D:\Program Files\Epic Games\UE_5.4\...`）会被 cmd 拆成两段，后一段就成了「未知参数」。把它当致命错误 → 代理 `exit(2)` → clangd 扩展拿不到语言服务器 → 整个工程没有 IntelliSense，且 `clangd.restartAfterCrash` 默认开 → 无限重启循环。
+- launcher 由三段组成：`"%VSCODE_UE_HELPER_NODE%" "%PROXY_JS%" %*`（主路径，扩展宿主把 `process.execPath` 注入该环境变量并设 `ELECTRON_RUN_AS_NODE=1`，用户无需装 Node）→ 标准安装位置的 `Code.exe`（宿主未注入时兜底）→ `node "%PROXY_JS%" %*`（旧行为，PATH 里有 Node 的非 VS Code 宿主）。参数始终原样过 `cmd.exe` —— 含空格的路径（`C:\Program Files\LLVM\bin\clangd.exe`、`D:\Program Files\Epic Games\UE_5.4\...`）会被 cmd 拆成两段，后一段就成了「未知参数」。把它当致命错误 → 代理 `exit(2)` → clangd 扩展拿不到语言服务器 → 整个工程没有 IntelliSense，且 `clangd.restartAfterCrash` 默认开 → 无限重启循环。
 - warning 写 **stderr**（`[clangd-proxy] WARNING: ...`），**不写 stdout** —— stdout 是 LSP 帧流，污染它会打断协议解析。
 
 ### 请求关联按方向命名空间隔离（`messages.ts` → `RequestCorrelation`）
@@ -87,7 +88,7 @@
 
 - `realClangdResolver` 在 Windows 上优先查找 `.exe` 后缀；非 Windows 路径保留但只作迁移期兼容（宪法 §V reversible evolution）。
 - 文件路径统一使用 `path.join` / `path.resolve`，避免 Unix-only 写法。
-- launcher 在 Windows 上走 `.bat`，Unix 上走 `.sh`（Windows 上 chmod 失败被吞 —— 由 Windows-only 范围控制，不影响主路径）。
+- launcher 只有 Windows `.bat`（Unix `.sh` 已删除）；`clangd.path` 只指向 `out/launcher/proxy-launcher.bat`。
 
 ## 测试入口
 
@@ -115,4 +116,4 @@
 
 - **Proxy 只做协议边界工作** —— LSP 转发、汉化、诊断观察、被动重建触发与 generated-header 通知都留在 proxy；扩展主进程负责 VS Code UI、设置和命令编排。
 - **不在 proxy 内写 `.clangd`** —— `settingsManager.ts` 只对 `clangd.path` 做最小必要备份 / 恢复；`.clangd` 写入由扩展主进程走 `ClangdOps` / `clangdFlagRenderer.writeClangdAddFlags`（满足宪法 §III atomic writes）。
-- **依赖最小化** —— 新增 npm 依赖要经过宪法 §V 评审（concrete use + tradeoff + explicit review）。当前 `framing` / `messages` / `keepalive` 全部手写，不引第三方 LSP 库。
+- **依赖最小化** —— 新增 npm 依赖要经过宪法 C5 评审（concrete use + tradeoff + explicit review）。当前 `framing` / `messages` / `keepalive` 全部手写，不引第三方 LSP 库。

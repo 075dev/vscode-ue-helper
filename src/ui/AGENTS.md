@@ -2,7 +2,7 @@
 
 # ui 模块知识库
 
-> 治理参考：`.specify/memory/constitution.md`。UI 层负责把宪法 §III（Localized, Observable, Resource-Safe UX）的可观察性与资源安全落到用户可视交互上 —— bilingual UX、前缀日志、`context.subscriptions` 拥有的生命周期、原子写。同时遵守宪法 §II：UI **只读** `WorkspaceState` / `ClangdOps`，不允许拼路径写 `.clangd`，不允许按 `config.completionMode` 切分支（`completionMode` 已合并为统一 slow —— 详见 `src/clangd/AGENTS.md`）。
+> 治理参考：`.qiling/planning/context/constitution.md`。UI 层负责把宪法 §III（Localized, Observable, Resource-Safe UX）的可观察性与资源安全落到用户可视交互上 —— bilingual UX、前缀日志、`context.subscriptions` 拥有的生命周期、原子写。同时遵守宪法 §II：UI **只读** `WorkspaceState` / `ClangdOps`，不允许拼路径写 `.clangd`，不允许按 `config.completionMode` 切分支（`completionMode` 已合并为统一 slow —— 详见 `src/clangd/AGENTS.md`）。
 
 ## 模块概述
 
@@ -117,7 +117,7 @@ export async function pickXxx(items: T[], activeItem?: T, labelFn: (item: T) => 
 | `pickEngine()`   | `detection.engines`                                               | `WorkspaceState.selectedEngine` |
 | `pickConfig()`   | 固定枚举（Debug / DebugGame / Dev / Shipping / Test）             | VS Code 配置                    |
 | `pickTarget()`   | 固定枚举（Editor / Game / Server / Client）                       | VS Code 配置                    |
-| `pickPlatform()` | **Windows only**：`Win64` 单选（宪法 §I：Mac/Linux 不在产品范围） | VS Code 配置                    |
+| `pickPlatform()` | **Windows only**：`Win64` 单选（宪法 C5：Mac/Linux 不在产品范围） | VS Code 配置                    |
 
 `Commands` 层（`pickPlatform` 之外的 selection 路径）通过 `@commands/_resolve` 拿 `WorkspaceState` —— 选择需 `persistSelection` 才能落到 memento，未持久化前不写入。
 
@@ -145,7 +145,7 @@ export function notifyError(logger: Logger, key: string, ...args: any[]): void {
 }
 ```
 
-**关键**：所有用户可见字符串走 i18n 的 `t()` 函数，logger + notification 双通道输出。en 与 zh 双语同步（宪法 §III）。
+**关键**：所有用户可见字符串走 i18n 的 `t()` 函数，logger + notification 双通道输出。en 与 zh 双语同步（宪法 C6）。
 
 ## Problems 面板集成
 

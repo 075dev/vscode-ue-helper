@@ -12,9 +12,10 @@ import { t } from '@i18n';
 import { okEnvelope, errEnvelope, EC_PROJECT_NOT_DETECTED, type Envelope } from '@core/envelope';
 import type { WorkspaceState } from '@core/workspace';
 
-export async function executeOpenWorkspaceFile(workspace?: WorkspaceState): Promise<Envelope> {
+export async function executeOpenWorkspaceFile(workspace: WorkspaceState): Promise<Envelope> {
   // [Phase 11 SSoT 包 6] workspace.workspaceFolders 是单一真相源——删除 vscode.workspace.workspaceFolders fallback
-  const folders = workspace?.workspaceFolders ?? [];
+  // [Phase 6 收敛] 命令层由 activateCommands 注入必填 workspace；空工作区仍由 folders.length 判空覆盖
+  const folders = workspace.workspaceFolders;
   if (folders.length === 0) {
     void vscode.window.showWarningMessage(t('openWorkspaceFile.noWorkspace'));
     // [契约对齐] 无工作区 → PROJECT_NOT_DETECTED(映射表"工作区无 .uproject"最接近项)

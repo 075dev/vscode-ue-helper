@@ -24,7 +24,8 @@
  * - **Level 0 根源**：workspaceFile / workspaceFolders / projectFolder / engineFolder
  * - **Level 0 注入对象**：project / engine
  * - **Level 1 派生路径**：projectDir / projectFile / projectName / engineRoot / engineVersion / workspaceRoot
- * - **Level 2 .clangd 相关**：clangdConfigPath / clangdHelperDir / compileCommandsDir / compileCommandsPath
+ * - **Level 2 .clangd 相关**：clangdConfigPath / clangdHelperDir / compileCommandsDir / compileCommandsPath /
+ *   projectCompileCommandsPath
  * - **Level 3 补全文件路径**：macroHelperPath / ueClangdCompatPath / addCompletionsPath / ...
  */
 
@@ -55,6 +56,7 @@ export type WorkspaceField =
   | 'clangdPerfCachePath'
   | 'compileCommandsDir'
   | 'compileCommandsPath'
+  | 'projectCompileCommandsPath'
   | 'macroHelperPath'
   | 'ueClangdCompatPath'
   | 'addCompletionsPath'
@@ -351,6 +353,18 @@ export class WorkspaceState implements vscode.Disposable {
   get compileCommandsPath(): string | null {
     return this._resolve<string>('compileCommandsPath', () => {
       const dir = this.clangdHelperDir;
+      return dir ? path.join(dir, 'compile_commands.json') : null;
+    });
+  }
+  /**
+   * [Phase 12 收敛] 项目本地 compile_commands.json —— `<projectDir>/compile_commands.json`。
+   *
+   * 与 `compileCommandsPath`（helper 目录里、clangd 实际读取的那份，可能是符号链接或
+   * 独立副本）区分：UBT 产物、fallback DB 的源、以及读取方（rsp 目录推断）都应落在这里。
+   */
+  get projectCompileCommandsPath(): string | null {
+    return this._resolve<string>('projectCompileCommandsPath', () => {
+      const dir = this.projectDir;
       return dir ? path.join(dir, 'compile_commands.json') : null;
     });
   }

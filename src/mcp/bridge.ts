@@ -1,21 +1,23 @@
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+/**
+ * bridge —— 扩展宿主侧的 MCP named-pipe 服务端
+ *
+ * ## 职责边界（第 7 步拆分）
+ *
+ * - `bridgeProtocol.ts`：协议常量、请求形状/字段校验、token 比对（纯函数）
+ * - `bridgeFraming.ts`：socket 按行分帧 + 体积上限保护
+ * - `bridgeResponse.ts`：成功/失败回写帧的序列化
+ * - 本文件：管道与 token 的逐会话生成、监听生命周期、逐请求派发与断连语义
+ *
+ * 对外导出保持不变：`MCPBridgeServer`（`src/mcp/index.ts` 与测试均从这里取）。
+ */
+
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type Server, type Socket } from 'node:net';
 import type * as vscode from 'vscode';
 import { callToolResultAsync } from './tools';
-
-const MAX_MESSAGE_BYTES = 1024 * 1024;
-const PIPE_PREFIX = '\\\\.\\pipe\\vscode-ue-helper-mcp-';
-
-interface BridgeRequest {
-  id: string;
-  token: string;
-  name: string;
-  args: Record<string, unknown>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+import { attachLineProtocol } from './bridgeFraming';
+import { isBridgeTokenValid, parseBridgeRequest, PIPE_PREFIX } from './bridgeProtocol';
+import { buildFailurePayload, buildSuccessPayload } from './bridgeResponse';
 
 export class MCPBridgeServer implements vscode.Disposable {
   readonly pipeName = `${PIPE_PREFIX}${randomUUID()}`;
@@ -53,53 +55,24 @@ export class MCPBridgeServer implements vscode.Disposable {
   private accept(socket: Socket): void {
     this.sockets.add(socket);
     socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk: string) => {
-      buffer += chunk;
-      if (Buffer.byteLength(buffer, 'utf8') > MAX_MESSAGE_BYTES) {
-        socket.destroy(new Error('MCP bridge message exceeds the size limit'));
-        return;
-      }
-      let newline = buffer.indexOf('\n');
-      while (newline >= 0) {
-        const line = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + 1);
-        this.handleLine(socket, line);
-        newline = buffer.indexOf('\n');
-      }
-    });
+    attachLineProtocol(socket, (line) => this.handleLine(socket, line));
     socket.on('error', (error) => this.logger.error('[mcp] bridge socket error:', error));
     socket.on('close', () => this.sockets.delete(socket));
   }
 
   private handleLine(socket: Socket, line: string): void {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line) as unknown;
-    } catch (error) {
-      this.logger.error('[mcp] invalid bridge request JSON:', error);
-      socket.destroy(new Error('Invalid MCP bridge request'));
+    const parsed = parseBridgeRequest(line);
+    if (!parsed.ok) {
+      // JSON.parse 抛错时才补这条日志（形状/字段错误原本就不打日志）
+      if ('parseError' in parsed) {
+        this.logger.error('[mcp] invalid bridge request JSON:', parsed.parseError);
+      }
+      socket.destroy(new Error(parsed.reason));
       return;
     }
+    const request = parsed.request;
 
-    if (!isRecord(parsed)) {
-      socket.destroy(new Error('Invalid MCP bridge request shape'));
-      return;
-    }
-    const request = parsed as Partial<BridgeRequest>;
-    if (
-      typeof request.id !== 'string' ||
-      typeof request.token !== 'string' ||
-      typeof request.name !== 'string' ||
-      !isRecord(request.args)
-    ) {
-      socket.destroy(new Error('Invalid MCP bridge request fields'));
-      return;
-    }
-
-    const expected = Buffer.from(this.token, 'utf8');
-    const provided = Buffer.from(request.token, 'utf8');
-    if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
+    if (!isBridgeTokenValid(this.token, request.token)) {
       socket.destroy(new Error('Unauthorized MCP bridge request'));
       return;
     }
@@ -107,28 +80,13 @@ export class MCPBridgeServer implements vscode.Disposable {
     void callToolResultAsync(request.name, request.args).then(
       (result) => {
         if (!socket.destroyed) {
-          socket.write(`${JSON.stringify({ id: request.id, result })}\n`);
+          socket.write(buildSuccessPayload(request.id, result));
         }
       },
       (error: unknown) => {
         this.logger.error(`[mcp] tool ${request.name} failed:`, error);
         if (!socket.destroyed) {
-          socket.write(
-            `${JSON.stringify({
-              id: request.id,
-              result: {
-                text: JSON.stringify({
-                  ok: false,
-                  error: {
-                    code: 'INTERNAL_ERROR',
-                    message: error instanceof Error ? error.message : String(error),
-                  },
-                  isError: true,
-                }),
-                isError: true,
-              },
-            })}\n`,
-          );
+          socket.write(buildFailurePayload(request.id, error));
         }
       },
     );

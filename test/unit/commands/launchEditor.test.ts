@@ -16,6 +16,7 @@ import * as vscode from 'vscode';
 import { type Logger } from '@core/logger';
 import { type Config } from '@core/config';
 import type { DetectionHandles } from '@detection';
+import type { WorkspaceState } from '@core/workspace';
 import { initI18n } from '@i18n';
 import { executeLaunchEditor } from '@commands/launchEditor';
 
@@ -47,6 +48,8 @@ describe('executeLaunchEditor(envelope 对齐)', () => {
     debug: vi.fn(),
   } as unknown as Logger;
   const detection = {} as unknown as DetectionHandles;
+  // [Phase 6 批次5] workspace 改为必填；@commands/_resolve 已整体 mock，占位即可。
+  const workspace = {} as unknown as WorkspaceState;
 
   beforeEach(() => {
     initI18n();
@@ -61,7 +64,7 @@ describe('executeLaunchEditor(envelope 对齐)', () => {
   });
 
   it('启动成功 → ok:true + summary,弹窗行为保持原样', async () => {
-    const env = await executeLaunchEditor(config, logger, detection);
+    const env = await executeLaunchEditor(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: true });
     expect(env.error).toBeUndefined();
@@ -78,7 +81,7 @@ describe('executeLaunchEditor(envelope 对齐)', () => {
   it('未找到 .uproject → ok:false + PROJECT_NOT_DETECTED(契约 404),不启动编辑器', async () => {
     mockResolveProjectOrPick.mockResolvedValue(undefined);
 
-    const env = await executeLaunchEditor(config, logger, detection);
+    const env = await executeLaunchEditor(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'PROJECT_NOT_DETECTED' } });
     expect(mockLaunch).not.toHaveBeenCalled();
@@ -87,7 +90,7 @@ describe('executeLaunchEditor(envelope 对齐)', () => {
   it('未选引擎 → ok:false + UBT_NOT_FOUND,不启动编辑器', async () => {
     mockResolveEngineOrPick.mockResolvedValue(undefined);
 
-    const env = await executeLaunchEditor(config, logger, detection);
+    const env = await executeLaunchEditor(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'UBT_NOT_FOUND' } });
     expect(mockLaunch).not.toHaveBeenCalled();
@@ -96,7 +99,7 @@ describe('executeLaunchEditor(envelope 对齐)', () => {
   it('启动异常 → ok:false + INTERNAL_ERROR,仍弹错误提示(行为保持)', async () => {
     mockLaunch.mockRejectedValue(new Error('ENOENT: UnrealEditor.exe not found'));
 
-    const env = await executeLaunchEditor(config, logger, detection);
+    const env = await executeLaunchEditor(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'INTERNAL_ERROR' } });
     expect((env.error as { message?: string }).message).toContain('ENOENT');

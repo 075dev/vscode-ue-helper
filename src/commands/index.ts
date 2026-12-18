@@ -45,7 +45,9 @@ export function activateCommands(
   detection: DetectionHandles,
   clangd: ClangdHandles,
   // [Phase 8 + Plan Add 收束] workspace 与 clangdOps 一并向下游命令透传
-  workspace?: WorkspaceState,
+  // [Phase 6 收敛] extension.ts 在激活时必定构造 workspace，故改为必填；
+  // 下游 installRules / uninstall / clearClangdIndex / openWorkspaceFile 同步收紧。
+  workspace: WorkspaceState,
   clangdOps?: ClangdOps,
   projectExplorer?: ProjectExplorerProvider,
   // [F2-14/W16] 状态栏构建反馈接线；未注入时 executeBuild 仅走 withProgress
@@ -92,7 +94,7 @@ export function activateCommands(
   // diagnoseProject 只报告问题,本命令提供可执行的补救动作(清理 clangd 索引缓存)。
   track('vscodeUEHelper.clearClangdIndex', () => executeClearClangdIndex(logger, workspace));
   track('vscodeUEHelper.createProject', () =>
-    executeCreateProject(config, logger, detection, clangdOps, workspace),
+    executeCreateProject(config, logger, detection, workspace, clangdOps),
   );
   track('vscodeUEHelper.installRules', () => executeInstallRules(logger, workspace));
   track('vscodeUEHelper.uninstall', () => executeUninstall(logger, workspace));
@@ -134,22 +136,21 @@ export function activateCommands(
   );
   // [bug-fix] 重试首次初始化:失败弹窗的 "重试" 按钮 + 用户手动命令面板触发。
   // 复用同一套 deps(全 ready),无需再走 activation 起点。
-  if (workspace) {
-    const retryDeps: FirstRunInitDeps = {
-      context,
-      config,
-      logger,
-      detection,
-      clangd,
-      workspace,
-      clangdOps,
-    };
-    track('vscodeUEHelper.retryFirstTimeInit', () =>
-      runFirstTimeInit(retryDeps, context).catch((err: unknown) =>
-        logger.error('[firstRunInit] retry unexpected error:', err),
-      ),
-    );
-  }
+  // [Phase 6 收敛] workspace 必填 → 不再需要 if (workspace) 守卫
+  const retryDeps: FirstRunInitDeps = {
+    context,
+    config,
+    logger,
+    detection,
+    clangd,
+    workspace,
+    clangdOps,
+  };
+  track('vscodeUEHelper.retryFirstTimeInit', () =>
+    runFirstTimeInit(retryDeps, context).catch((err: unknown) =>
+      logger.error('[firstRunInit] retry unexpected error:', err),
+    ),
+  );
   if (projectExplorer) {
     track('vscodeUEHelper.refreshProjectExplorer', () =>
       executeRefreshProjectExplorer(projectExplorer),

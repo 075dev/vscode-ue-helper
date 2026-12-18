@@ -45,18 +45,29 @@ export { formatDiagnosticReport } from './diagnostics/format';
 
 export async function diagnoseProject(
   projectPath: string,
-  workspace?: WorkspaceState,
+  /**
+   * [Phase 6 批次4 收敛] 必填：唯一生产调用方 `commands/diagnoseProject` 恒从
+   * 命令层拿到 workspace（activateCommands 注入）。收紧后 `.clangd` 路径与
+   * `engineVersion` 都只从 WorkspaceState 取。
+   *
+   * 注意：`clangdConfigPath` 仍是可空 getter（`projectDir` 缺失时为 null），
+   * 因此下面保留 `?? path.join(projectDir, '.clangd')` —— 这是可空 getter 的
+   * 兜底，不是「可选 workspace」的双分支；路径根语义与改前完全一致：
+   * 有 workspace 时用 `workspace.clangdConfigPath`（原生产行为），
+   * 该 getter 为 null 时回落到 `dirname(.uproject)`（原 fallback 行为）。
+   */
+  workspace: WorkspaceState,
   // [Phase 9 SSoT 收尾] 可选——production 由命令链注入；未注入时回落到 fs 直读（测试兼容）
   clangdOps?: ClangdOps,
 ): Promise<import('./diagnostics/types').DiagnosticReport> {
   const projectDir = path.dirname(projectPath);
-  // [Phase 9 SSoT] .clangd 路径走 WorkspaceState.clangdConfigPath（单一真相源），不再 path.join 拼
-  const clangdFile = workspace?.clangdConfigPath ?? path.join(projectDir, '.clangd');
+  // [Phase 9 SSoT] .clangd 路径优先 WorkspaceState.clangdConfigPath（单一真相源）
+  const clangdFile = workspace.clangdConfigPath ?? path.join(projectDir, '.clangd');
   const checks: DiagnosticCheck[] = [];
 
   // [借鉴 unreal-engine-mcp 的 ue_status / 版本兼容表] UE 版本 × 能力矩阵检查。
   // 放在最前面：即使 .clangd 缺失导致提前返回，版本能力结论也要出现在报告里。
-  checks.push(...checkUeVersionAndCapabilities(workspace?.engineVersion ?? null));
+  checks.push(...checkUeVersionAndCapabilities(workspace.engineVersion));
 
   // [Phase 9 SSoT 收尾] 优先 ClangdOps.readText()（单一 fs 入口）；未注入时回落到 fs 直读兼容老测试
   const clangdContent = clangdOps

@@ -434,6 +434,36 @@ describe('markInitializedInWorkspace', () => {
     ).rejects.toThrow(/EACCES|permission/i);
   });
 
+  // [P0-2] 校验失败时必须保留用户文件。旧实现在 json5.parse 失败时回退成
+  // 「最小 JSON 整体覆盖」—— folders / settings / 注释全部丢失且无备份。
+  // 现在拒绝写入并抛错，调用方按「标记写入失败」上报。
+  it('JSONC 校验失败时拒绝覆盖用户文件(不整写最小结构)', async () => {
+    // 用户文件本身已损坏（缺 `]`），定点手术无法产出合法 JSONC
+    const brokenJsonc = ['{', '  "folders": [', '}'].join('\n');
+    readFileMock.mockResolvedValue(brokenJsonc);
+    writeFileMock.mockResolvedValue(undefined);
+
+    await expect(markInitializedInWorkspace('/fake/proj/Broken.code-workspace')).rejects.toThrow(
+      /refuse to overwrite/,
+    );
+
+    // 一个字节都没写：临时文件与 rename 均未发生
+    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(renameMock).not.toHaveBeenCalled();
+  });
+
+  it('缺少对象边界(无闭合花括号)时拒绝覆盖用户文件', async () => {
+    readFileMock.mockResolvedValue('{"folders": [');
+    writeFileMock.mockResolvedValue(undefined);
+
+    await expect(markInitializedInWorkspace('/fake/proj/NoBrace.code-workspace')).rejects.toThrow(
+      /refuse to overwrite/,
+    );
+
+    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(renameMock).not.toHaveBeenCalled();
+  });
+
   // [F2-20/§8.9] 定点修改保留 JSONC 注释/尾逗号,不再 JSON.stringify 整体重写(会毁注释)
   it('保留 JSONC 注释与尾逗号(F2-20)', async () => {
     const originalJson = [
@@ -554,6 +584,9 @@ describe('markInitializedInWorkspace', () => {
     expect(parsed.vscodeUEHelper).toBeUndefined();
     // settings 内 vscodeUEHelper.initialized 应被正确写入
     expect(parsed.settings?.vscodeUEHelper?.initialized).toBe(true);
+    // [P0-2] 剔除顶层条目时只能吃掉一个逗号：其余用户内容必须原样保留
+    expect(parsed.folders).toEqual([]);
+    expect(parsed.settings?.['editor.fontSize']).toBe(14);
   });
 
   // 对象形态的 vscodeUEHelper 内部字段不应被破坏(回归:删过头会丢用户键)。

@@ -11,6 +11,15 @@ import {
 describe('readWorkspaceFolders', () => {
   let tmpDir: string;
 
+  // readWorkspaceFolders 用 node:path.isAbsolute 判定 folder.path 是否绝对。
+  // `D:\...` 只在 Windows 上算绝对路径；非 Windows 开发机 / CI 上会被
+  // path.resolve 拼到工作区目录下。fixture 按当前平台取绝对路径，
+  // 断言点（folder 数量 + 原样保留绝对路径）保持不变。
+  const ABSOLUTE_ENGINE_PATH =
+    process.platform === 'win32'
+      ? 'D:\\Program Files\\Epic Games\\UE_5.8'
+      : '/opt/Program Files/Epic Games/UE_5.8';
+
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ws-folders-test-'));
   });
@@ -27,7 +36,7 @@ describe('readWorkspaceFolders', () => {
     const json = JSON.stringify({
       folders: [
         { name: 'XianDreamwalking', path: '.' },
-        { name: 'UE5', path: 'D:\\Program Files\\Epic Games\\UE_5.8' },
+        { name: 'UE5', path: ABSOLUTE_ENGINE_PATH },
       ],
     });
     await fs.writeFile(wsPath, json, 'utf-8');
@@ -35,7 +44,7 @@ describe('readWorkspaceFolders', () => {
     const result = await readWorkspaceFolders(wsPath);
     expect(result).toHaveLength(2);
     expect(result[0]).toBe(tmpDir);
-    expect(result[1]).toBe('D:\\Program Files\\Epic Games\\UE_5.8');
+    expect(result[1]).toBe(ABSOLUTE_ENGINE_PATH);
   });
 
   it('handles forward-slash absolute paths', async () => {

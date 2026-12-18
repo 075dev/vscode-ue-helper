@@ -4,11 +4,13 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as vscode from 'vscode';
+import * as path from 'node:path';
 import type { Logger } from '@core/logger';
 import type { DetectionHandles } from '@detection';
 import { executeDiagnoseProject } from '@commands/diagnoseProject';
 import { activateCommands } from '@commands/index';
 import type { Config } from '@core/config';
+import type { WorkspaceState } from '@core/workspace';
 import type { ClangdHandles } from '@clangd';
 
 const mockPickProject = vi.fn<
@@ -30,6 +32,19 @@ function createLoggerMock(): Logger {
     debug: vi.fn(),
     show: vi.fn(),
   } as unknown as Logger;
+}
+
+/**
+ * [Phase 6 批次4] workspace 改为必填；这里给出与「未注入时的 dirname 回退」
+ * 完全相同的 clangdConfigPath，保证断言与改前一致。
+ */
+function createWorkspaceMock(projectPath: string): WorkspaceState {
+  return {
+    clangdConfigPath: path.join(path.dirname(projectPath), '.clangd'),
+    engineVersion: null,
+    // 与改前「未注入 workspace」等价：选择解析继续走 detection.workspaceContext 的 legacy 分支
+    resolveSelectedProject: () => undefined,
+  } as unknown as WorkspaceState;
 }
 
 function createDetectionMock(
@@ -68,7 +83,11 @@ describe('executeDiagnoseProject', () => {
     const projectPath = 'D:/Temp/Missing/MyGame.uproject';
     const detection = createDetectionMock(projectPath);
 
-    const envelope = await executeDiagnoseProject(logger, detection);
+    const envelope = await executeDiagnoseProject(
+      logger,
+      detection,
+      createWorkspaceMock(projectPath),
+    );
 
     const loggerMock = logger as unknown as {
       readonly info: ReturnType<typeof vi.fn>;
@@ -94,7 +113,11 @@ describe('executeDiagnoseProject', () => {
     const logger = createLoggerMock();
     const detection = createDetectionMock('D:/Temp/Empty/None.uproject', { projects: [] });
 
-    const envelope = await executeDiagnoseProject(logger, detection);
+    const envelope = await executeDiagnoseProject(
+      logger,
+      detection,
+      createWorkspaceMock('D:/Temp/Empty/None.uproject'),
+    );
 
     expect(envelope.ok).toBe(false);
     expect(envelope.error?.code).toBe('PROJECT_NOT_DETECTED');
@@ -113,7 +136,14 @@ describe('activateCommands diagnoseProject wiring', () => {
     const logger = createLoggerMock();
     const detection = createDetectionMock('D:/Temp/MyGame.uproject');
 
-    activateCommands(context, {} as Config, logger, detection, {} as ClangdHandles);
+    activateCommands(
+      context,
+      {} as Config,
+      logger,
+      detection,
+      {} as ClangdHandles,
+      {} as WorkspaceState,
+    );
 
     expect(vscode.commands.registerCommand).toHaveBeenCalledWith(
       'vscodeUEHelper.diagnoseProject',

@@ -20,6 +20,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import * as vscode from 'vscode';
 import type { Config } from '@core/config';
 import type { DetectionHandles } from '@detection';
+import type { WorkspaceState } from '@core/workspace';
 import type { Logger } from '@core/logger';
 import { resolveLiveCodingCmd } from '@build/ubt';
 import { initI18n } from '@i18n';
@@ -102,6 +103,8 @@ describe('executeLiveCoding(envelope 对齐)', () => {
     debug: vi.fn(),
   } as unknown as Logger;
   const detection = {} as unknown as DetectionHandles;
+  // [Phase 6 批次5] workspace 改为必填；@commands/_resolve 已整体 mock，占位即可。
+  const workspace = {} as unknown as WorkspaceState;
 
   /** 让被 withProgress 包裹的 task 立即执行(镜像 src/ui/notifications 语义) */
   function runTaskImmediately(): void {
@@ -130,7 +133,7 @@ describe('executeLiveCoding(envelope 对齐)', () => {
       value: { cancelled: false, exitCode: 0, output: [], durationMs: 50 },
     });
 
-    const env = await executeLiveCoding(config, logger, detection);
+    const env = await executeLiveCoding(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: true });
     expect(env.error).toBeUndefined();
@@ -143,7 +146,7 @@ describe('executeLiveCoding(envelope 对齐)', () => {
       error: { message: 'Live Coding console not connected' },
     });
 
-    const env = await executeLiveCoding(config, logger, detection);
+    const env = await executeLiveCoding(config, logger, detection, workspace);
 
     expect(env).toMatchObject({
       ok: false,
@@ -157,7 +160,7 @@ describe('executeLiveCoding(envelope 对齐)', () => {
       value: { cancelled: true, exitCode: null, output: [], durationMs: 0 },
     });
 
-    const env = await executeLiveCoding(config, logger, detection);
+    const env = await executeLiveCoding(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'OPERATION_CANCELLED' } });
   });
@@ -168,7 +171,7 @@ describe('executeLiveCoding(envelope 对齐)', () => {
       value: { cancelled: false, exitCode: 2, output: ['err line'], durationMs: 50 },
     });
 
-    const env = await executeLiveCoding(config, logger, detection);
+    const env = await executeLiveCoding(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'BUILD_FAILED' } });
   });
@@ -176,7 +179,7 @@ describe('executeLiveCoding(envelope 对齐)', () => {
   it('平台不支持(非 Windows)→ LIVE_CODING_UNAVAILABLE,不触发 UBT', async () => {
     mockIsLiveCodingSupported.mockReturnValue(false);
 
-    const env = await executeLiveCoding(config, logger, detection);
+    const env = await executeLiveCoding(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'LIVE_CODING_UNAVAILABLE' } });
     expect(mockTriggerLiveCoding).not.toHaveBeenCalled();
@@ -185,7 +188,7 @@ describe('executeLiveCoding(envelope 对齐)', () => {
   it('未选项目 → PROJECT_NOT_DETECTED', async () => {
     mockResolveProjectOrPick.mockResolvedValue(undefined);
 
-    const env = await executeLiveCoding(config, logger, detection);
+    const env = await executeLiveCoding(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'PROJECT_NOT_DETECTED' } });
     expect(mockTriggerLiveCoding).not.toHaveBeenCalled();
@@ -194,7 +197,7 @@ describe('executeLiveCoding(envelope 对齐)', () => {
   it('未选引擎 → UBT_NOT_FOUND', async () => {
     mockResolveEngineOrPick.mockResolvedValue(undefined);
 
-    const env = await executeLiveCoding(config, logger, detection);
+    const env = await executeLiveCoding(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'UBT_NOT_FOUND' } });
     expect(mockTriggerLiveCoding).not.toHaveBeenCalled();
@@ -206,7 +209,7 @@ describe('executeLiveCoding(envelope 对齐)', () => {
       value: { cancelled: false, exitCode: 0, output: [], durationMs: 50 },
     });
 
-    await executeLiveCoding(config, logger, detection);
+    await executeLiveCoding(config, logger, detection, workspace);
 
     expect(vscode.window.showInformationMessage).toHaveBeenCalled();
   });

@@ -35,7 +35,7 @@ describe('statusBar 配置变更同步回归', () => {
   let config: Config;
   let detection: DetectionHandles;
   let logger: Logger;
-  let workspace: WorkspaceState | undefined;
+  let workspace: WorkspaceState;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -113,7 +113,13 @@ describe('statusBar 配置变更同步回归', () => {
       subscriptions: [],
     } as unknown as vscode.ExtensionContext;
 
-    workspace = undefined;
+    // [Phase 6 批次5] activateUI 的 workspace 改为必填。resolveSelected* 恒 undefined、
+    // onDidChangeSelection 为空事件 —— 与改前「未注入 workspace」的 legacy 分支等价。
+    workspace = {
+      resolveSelectedProject: () => undefined,
+      resolveSelectedEngine: () => undefined,
+      onDidChangeSelection: () => ({ dispose: () => undefined }),
+    } as unknown as WorkspaceState;
   });
 
   afterEach(() => {

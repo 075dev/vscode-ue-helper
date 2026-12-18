@@ -22,9 +22,12 @@ import type { ProjectInfo, EngineInstall } from '@detection/types';
 export async function showProjectInfo(
   config: Config,
   logger: Logger,
-  detection?: DetectionHandles,
-  // [Phase 9 SSoT] 可选——为老调用方留 fallback；production 走 workspace
-  workspace?: WorkspaceState,
+  // detection 位置保留在 workspace 之前；用 `| undefined` 而非 `?` 表达「必传但可显式空」
+  // —— 否则必填的 workspace 不能跟在可选参数后（TS1016）。生产三处调用均传真实句柄。
+  detection: DetectionHandles | undefined,
+  // [Phase 6 批次6 收敛] 必填：命令层 activateCommands / 欢迎弹窗 / MCP tools 三处
+  // 均恒传 workspace（MCPContext.workspace 已在批次5 收紧为必填）。
+  workspace: WorkspaceState,
   // [Phase 11 SSoT] silent = true 时跳过 information/warning 弹窗（MCP 工具调用场景）
   silent: boolean = false,
 ): Promise<Envelope> {
@@ -32,9 +35,10 @@ export async function showProjectInfo(
   logger.show();
 
   // [Phase 9 SSoT] 优先 workspace.workspaceRoot，回退 workspace.workspaceFolders[0]；保留 '(none)' 显示语义
-  const workspaceFolders = workspace?.workspaceFolders ?? [];
+  // `??` 是可空 getter 兜底（workspaceRoot 为 null），不是「可选 workspace」双分支。
+  const workspaceFolders = workspace.workspaceFolders ?? [];
   const workspaceRootDisplay =
-    workspace?.workspaceRoot ??
+    workspace.workspaceRoot ??
     (workspaceFolders.length > 0 ? workspaceFolders[0]?.absPath : undefined) ??
     '(none)';
 
@@ -49,7 +53,7 @@ export async function showProjectInfo(
   // [Phase 9 SSoT] 收敛 selected* 访问
   const selectedProject =
     projects.length > 0
-      ? (workspace?.resolveSelectedProject(projects) ??
+      ? (workspace.resolveSelectedProject(projects) ??
         ((): ProjectInfo | undefined => {
           const sp = detection.workspaceContext.getSelectedProject();
           return sp ? projects.find((p) => p.path === sp) : undefined;
@@ -57,7 +61,7 @@ export async function showProjectInfo(
       : undefined;
   const selectedEngine =
     engines.length > 0
-      ? (workspace?.resolveSelectedEngine(engines) ??
+      ? (workspace.resolveSelectedEngine(engines) ??
         ((): EngineInstall | undefined => {
           const se = detection.workspaceContext.getSelectedEngine();
           return se ? engines.find((e) => e.path === se) : undefined;

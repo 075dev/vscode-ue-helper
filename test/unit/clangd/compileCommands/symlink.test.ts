@@ -18,6 +18,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import type { Stats } from 'node:fs';
+import * as path from 'node:path';
 import { linkToWorkspaceRoot } from '@clangd/compileCommands/symlink';
 const {
   symlinkMock,
@@ -91,11 +92,15 @@ vi.mock('@clangd/perfLog', () => ({
 }));
 
 describe('compileCommands/symlink 子模块（Phase 3.3）', () => {
-  const projectDir = 'C:\\fake\\MyProject';
-  const projectPath = `${projectDir}\\MyProject.uproject`;
-  const ccDir = `${projectDir}\\.vscode\\vscodeuehelper`;
-  const targetPath = `${ccDir}\\compile_commands.json`;
-  const ccOutputPath = `${projectDir}\\compile_commands.json`;
+  // 源码用 node:path 派生目标路径（Windows 上整条链路都是 win32 语义）。
+  // fixture 必须用同一套 path 语义构造，否则在非 Windows 开发机 / CI 上
+  // `path.dirname('C:\\fake\\MyProject\\MyProject.uproject')` 会退化成 '.',
+  // 断言到的是测试自身写错的路径而不是产品行为。
+  const projectDir = path.join(process.platform === 'win32' ? 'C:\\fake' : '/fake', 'MyProject');
+  const projectPath = path.join(projectDir, 'MyProject.uproject');
+  const ccDir = path.join(projectDir, '.vscode', 'vscodeuehelper');
+  const targetPath = path.join(ccDir, 'compile_commands.json');
+  const ccOutputPath = path.join(projectDir, 'compile_commands.json');
 
   function resetFsMocks() {
     symlinkMock.mockReset().mockResolvedValue(undefined);

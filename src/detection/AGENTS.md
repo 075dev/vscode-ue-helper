@@ -1,7 +1,7 @@
 <!-- Parent: ../AGENTS.md -->
 # detection 模块知识库
 
-> 治理参考：`.specify/memory/constitution.md`。Detection 是宪法 §II（Single Sources of Truth and Boundary Discipline）的"事实采集层"：派生路径统一交由 `WorkspaceState` 暴露；本模块 **只产生原始事实**，不向 `.clangd` 写入任何东西，不直接被 UI / 命令消费业务路径，全部由 `@core/workspace` 代理转发（避免散落的 `vscode.workspace.workspaceFile` 直读）。
+> 治理参考：`.qiling/planning/context/constitution.md`。Detection 是宪法 §II（Single Sources of Truth and Boundary Discipline）的"事实采集层"：派生路径统一交由 `WorkspaceState` 暴露；本模块 **只产生原始事实**，不向 `.clangd` 写入任何东西，不直接被 UI / 命令消费业务路径，全部由 `@core/workspace` 代理转发（避免散落的 `vscode.workspace.workspaceFile` 直读）。
 
 ## 模块概述
 

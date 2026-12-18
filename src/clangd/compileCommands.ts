@@ -93,7 +93,21 @@ export interface GenerateOptions {
    * 调用方从 withProgress 的 callback 传入。
    */
   progress?: vscode.Progress<{ message?: string; increment?: number }>;
-  /** [Phase 8] 可选 WorkspaceState 注入。提供时优先用 workspace 派生路径。 */
+  /**
+   * [Phase 8] 可选 WorkspaceState 注入：仅用于「选中项目」解析与 fillMissing 的 SSoT 派生。
+   *
+   * [Phase 6 批次2 决策] **保持可选，且写入链的路径不再依赖它**：
+   *   - 生产调用点（`commands/generateCompileCommands.ts`、`commands/createProject.ts`）
+   *     的项目来自 QuickPick / selection，可能与 `workspace.projectDir` 不是同一个项目；
+   *   - `.uproject` 可能位于工作区子目录，`workspace.projectDir` 与 `dirname(project)` 未必相等。
+   *   强行注入会把写入根从「被选中项目的目录」换成「工作区项目目录」，破坏等价性。
+   *   因此本函数只把 `projectDir` 当作唯一路径根，并显式传给 fallback；
+   *   symlink 侧同样保留 `dirname(.uproject)` 语义（见 compileCommands/symlink.ts）。
+   *
+   * [Phase 6 批次6 复核] 两个生产调用点仍不传该字段（`generateCompileCommands` /
+   *   `createProject` 只传自己的 opts），故**保持可选、不注入**；同字段透传到
+   *   `compileCommands/task.ts` 的 `BuildArgsOptions.workspace`，理由一致。
+   */
   workspace?: WorkspaceState;
 }
 
@@ -122,7 +136,8 @@ export interface GenerateOptions {
  */
 async function probeMissingSourceEntries(
   ccPath: string,
-  opts: GenerateOptions,
+  /** [Phase 6 批次3] 上层已解析的项目根，直接透传给 fillMissing（不再由其二次推导） */
+  projectDir: string,
   log: Logger,
 ): Promise<boolean> {
   try {
@@ -130,7 +145,7 @@ async function probeMissingSourceEntries(
     if (!entries || entries.length === 0) {
       return false;
     }
-    const { result } = await computeMissingEntries(entries, opts.project, log, opts.workspace);
+    const { result } = await computeMissingEntries(entries, projectDir, log);
     if (result.added.length > 0) {
       log.warn(
         `[D2] fast-path DB is missing ${result.added.length} source entries ` +
@@ -262,7 +277,11 @@ export async function generateCompileCommands(opts: GenerateOptions): Promise<st
     //
     // 修法（成本低的一条）：命中后仍算一次 fillMissing —— 若确实有源文件
     // 没被收录（added.length > 0），说明 DB 已过期，强制走一次 UBT。
-    const forcedByMissing = await probeMissingSourceEntries(fastPath.ccPath, opts, log);
+    const forcedByMissing = await probeMissingSourceEntries(
+      fastPath.ccPath,
+      projectDir,
+      log,
+    );
     if (!forcedByMissing) {
       perfLog.record({
         event: 'compileCommands.cacheHit',
@@ -424,10 +443,14 @@ export async function generateCompileCommands(opts: GenerateOptions): Promise<st
   //
   // [P2-4] 阶段反馈：定位 compile_commands.json
   opts.progress?.report({ message: 'Locating compile_commands.json...' });
+  // [Phase 6 批次2 收敛] 这三条路径都是 projectDir 的纯函数 ——
+  // WorkspaceState.projectCompileCommandsPath / compileCommandsPath / clangdHelperDir
+  // 内部就是 `path.join(projectDir, ...)`。projectDir 已在入口解析（workspace.projectDir
+  // 优先，否则 dirname(.uproject)），所以这里直接从 projectDir 拼一次，
+  // 不再写 `workspace?.x ?? path.join(...)` 双分支（两者结果逐字节相同）。
+  const helperDir = path.join(projectDir, '.vscode', 'vscodeuehelper');
   const localDbPath = path.join(projectDir, FILE_NAME_COMPILE_COMMANDS);
-  const helperDbPath =
-    opts.workspace?.compileCommandsPath ??
-    path.join(projectDir, '.vscode', 'vscodeuehelper', FILE_NAME_COMPILE_COMMANDS);
+  const helperDbPath = path.join(helperDir, FILE_NAME_COMPILE_COMMANDS);
   const engineRootDbPath = path.join(opts.engineRoot, FILE_NAME_COMPILE_COMMANDS);
 
   // UBT 产物 → 项目本地副本。
@@ -532,8 +555,10 @@ export async function generateCompileCommands(opts: GenerateOptions): Promise<st
     const fbResult = await generateFallbackCompileCommands({
       project: opts.project,
       engineRoot: opts.engineRoot,
+      // [Phase 6 批次2 收敛] 把已解析的路径根显式传下去，fallback 内部不再二次推导/回退
+      projectDir,
+      helperDir,
       logger: log,
-      workspace: opts.workspace,
       buildType: opts.buildType,
     });
     if (fbResult) {
@@ -567,9 +592,8 @@ export async function generateCompileCommands(opts: GenerateOptions): Promise<st
         } else {
           const fillResult = await fillMissingCompileCommands(
             fbResult.ccPath,
-            opts.project,
+            projectDir,
             log,
-            opts.workspace,
           );
           if (fillResult) {
             perfLog.record({

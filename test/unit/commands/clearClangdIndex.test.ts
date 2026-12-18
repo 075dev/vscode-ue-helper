@@ -76,6 +76,8 @@ function createFakeFs(
 }
 
 const INDEX_DIR = path.join('C:/Local', 'clangd', 'index');
+/** [Phase 6 收敛] workspace 必填；「未检测到项目」用 projectDir=null 表达 */
+const NO_PROJECT_WORKSPACE = { projectDir: null } as unknown as WorkspaceState;
 const ENV = { LOCALAPPDATA: 'C:/Local' };
 
 describe('executeClearClangdIndex', () => {
@@ -100,7 +102,7 @@ describe('executeClearClangdIndex', () => {
     };
     const notify = vi.fn();
 
-    const envelope = await executeClearClangdIndex(logger, undefined, {
+    const envelope = await executeClearClangdIndex(logger, NO_PROJECT_WORKSPACE, {
       fs: emptyFs,
       env: ENV,
       notify,
@@ -118,7 +120,7 @@ describe('executeClearClangdIndex', () => {
     const fs = createFakeFs(INDEX_DIR);
     const notify = vi.fn();
 
-    const envelope = await executeClearClangdIndex(logger, undefined, {
+    const envelope = await executeClearClangdIndex(logger, NO_PROJECT_WORKSPACE, {
       fs,
       env: ENV,
       notify,
@@ -136,7 +138,7 @@ describe('executeClearClangdIndex', () => {
     const logger = createLoggerMock();
     const fs = createFakeFs(INDEX_DIR);
 
-    const envelope = await executeClearClangdIndex(logger, undefined, {
+    const envelope = await executeClearClangdIndex(logger, NO_PROJECT_WORKSPACE, {
       fs,
       env: ENV,
       notify: vi.fn(),
@@ -152,7 +154,7 @@ describe('executeClearClangdIndex', () => {
     const logger = createLoggerMock();
     const fs = createFakeFs(INDEX_DIR, true);
 
-    const envelope = await executeClearClangdIndex(logger, undefined, {
+    const envelope = await executeClearClangdIndex(logger, NO_PROJECT_WORKSPACE, {
       fs,
       env: ENV,
       notify: vi.fn(),

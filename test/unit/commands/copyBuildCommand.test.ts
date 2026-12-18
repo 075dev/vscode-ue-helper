@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { type Logger } from '@core/logger';
 import { type Config } from '@core/config';
 import type { DetectionHandles } from '@detection';
+import type { WorkspaceState } from '@core/workspace';
 import { executeCopyBuildCommand, formatUBTCommandLine } from '@commands/copyBuildCommand';
 
 const mockResolveProjectOrPick = vi.fn<unknown[], Promise<unknown>>();
@@ -62,6 +63,8 @@ describe('executeCopyBuildCommand', () => {
     error: vi.fn(),
   } as unknown as Logger;
   const detection = {} as unknown as DetectionHandles;
+  // [Phase 6 批次5] workspace 改为必填；@commands/_resolve 已整体 mock，占位即可。
+  const workspace = {} as unknown as WorkspaceState;
 
   const writeText = vi.fn<unknown[], Promise<void>>();
 
@@ -84,7 +87,7 @@ describe('executeCopyBuildCommand', () => {
   });
 
   it('组装完整命令行并写入剪贴板(build 模式无附加参数)', async () => {
-    const result = await executeCopyBuildCommand(config, logger, detection, undefined, 'build', {
+    const result = await executeCopyBuildCommand(config, logger, detection, workspace, 'build', {
       clipboard: { writeText },
       notify: () => {},
     });
@@ -100,13 +103,13 @@ describe('executeCopyBuildCommand', () => {
   });
 
   it('rebuild / clean 模式追加 -Rebuild / -Clean', async () => {
-    const rebuild = await executeCopyBuildCommand(config, logger, detection, undefined, 'rebuild', {
+    const rebuild = await executeCopyBuildCommand(config, logger, detection, workspace, 'rebuild', {
       clipboard: { writeText },
       notify: () => {},
     });
     expect(rebuild.data as string).toContain('-Rebuild');
 
-    const clean = await executeCopyBuildCommand(config, logger, detection, undefined, 'clean', {
+    const clean = await executeCopyBuildCommand(config, logger, detection, workspace, 'clean', {
       clipboard: { writeText },
       notify: () => {},
     });
@@ -116,7 +119,7 @@ describe('executeCopyBuildCommand', () => {
   it('未选项目 → ok:false + PROJECT_NOT_DETECTED,不写剪贴板', async () => {
     mockResolveProjectOrPick.mockResolvedValue(undefined);
 
-    const result = await executeCopyBuildCommand(config, logger, detection, undefined, 'build', {
+    const result = await executeCopyBuildCommand(config, logger, detection, workspace, 'build', {
       clipboard: { writeText },
       notify: () => {},
     });
@@ -128,7 +131,7 @@ describe('executeCopyBuildCommand', () => {
   it('未选引擎 → ok:false + UBT_NOT_FOUND,不写剪贴板', async () => {
     mockResolveEngineOrPick.mockResolvedValue(undefined);
 
-    const result = await executeCopyBuildCommand(config, logger, detection, undefined, 'build', {
+    const result = await executeCopyBuildCommand(config, logger, detection, workspace, 'build', {
       clipboard: { writeText },
       notify: () => {},
     });

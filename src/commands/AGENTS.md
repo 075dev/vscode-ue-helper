@@ -1,7 +1,7 @@
 <!-- Parent: ../AGENTS.md -->
 # commands 模块知识库
 
-> 治理参考：`.specify/memory/constitution.md`。Command 层是宪法 §II 的“编排面”：**只做参数收集 → 调用下层 → 结果展示**；业务逻辑一律交给 `@build` / `@clangd` / `@detection` / `@core/workspace`，禁止命令层重新实现或重复派生路径。Command handler 同时是 VS Code 的 `commands.*` 注册入口与 MCP `callTool` 的 dispatch 目标（宪法 §IV：单一真相源）。
+> 治理参考：`.qiling/planning/context/constitution.md`。Command 层是宪法 §II 的“编排面”：**只做参数收集 → 调用下层 → 结果展示**；业务逻辑一律交给 `@build` / `@clangd` / `@detection` / `@core/workspace`，禁止命令层重新实现或重复派生路径。Command handler 同时是 VS Code 的 `commands.*` 注册入口与 MCP `callTool` 的 dispatch 目标（宪法 §IV：单一真相源）。
 
 ## 模块概述
 
@@ -42,6 +42,9 @@
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `_resolve.ts`     | 命令链选择项目 / 引擎的公共 helper（Phase 11 包 1 引入） —— 收敛 `resolveProjectOrPick` / `resolveEngineOrPick` / `persistSelection`，消除原本散落在 6 个命令文件里的"读 selection → auto-pick → picker fallback → showWarning"重复模式。`silent` 参数专为 MCP `callTool` 路径设计，命令面板默认 `false` |
 | `firstRunInit.ts` | 首次打开插件的一次性初始化编排（`.code-workspace#settings.vscodeUEHelper.initialized` 标记）                                                                                                                                                                                                             |
+| `firstRunInitJsonc.ts` | [第 7 步拆分] `.code-workspace` 的 JSONC 文本级定点编辑（`setInitializedInJsonc` / `defaultInitializedJson` 及扫描/purge 辅助函数），纯函数、零 IO |
+| `firstRunInitWorkspaceFile.ts` | [第 7 步拆分] 标记探测与原子写入（`isFirstRunVscodeWorkspace` / `markInitializedInWorkspace`，temp + rename + json5 兜底校验） |
+| `firstRunInitReport.ts` | [第 7 步拆分] 首次初始化失败上报（OutputChannel 全栈 + View Log / Retry / Dismiss 弹窗） |
 
 ## 实现模式
 
@@ -52,7 +55,7 @@ export async function executeXxx(
   config: Config, // 全局配置
   logger: Logger, // 日志器（命令层也用 [commands] 前缀区分）
   detection: DetectionHandles, // 检测层句柄（兼容老调用点）
-  workspace?: WorkspaceState, // [Phase 8 + Plan Add 收束] 主要路径必须传
+  workspace: WorkspaceState, // [Phase 6 批次1–6] 必填：activateCommands 恒注入（MCP 侧 MCPContext.workspace 同为必填）
   clangdOps?: ClangdOps, // [Phase 8] 需要写 .clangd 的命令必须传
   silent?: boolean, // [Phase 11] MCP 路径用，跳过 UI 交互
 ): Promise<void>;
@@ -86,7 +89,7 @@ try {
 }
 ```
 
-日志必须带 `[commands]` 前缀；用户可见字符串一律 i18n 双语（宪法 §III）。
+日志必须带 `[commands]` 前缀；用户可见字符串一律 i18n 双语（宪法 C6）。
 
 ### 用户交互
 

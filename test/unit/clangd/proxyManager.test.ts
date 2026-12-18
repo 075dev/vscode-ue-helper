@@ -12,6 +12,19 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import * as vscode from 'vscode';
 import { ClangdProxyManager, extractRealClangdArgs } from '@clangd/proxyManager';
+import type { WorkspaceState } from '@core/workspace';
+
+/**
+ * [Phase 6 批次6] ClangdProxyManagerDependencies.workspace 改为必填。
+ * projectDir / engineRoot 恒为 null —— 与改前「未注入 deps.workspace」的
+ * buildProxyArgs 分支逐字节等价（不追加 --project-dir / --engine-root）。
+ */
+function createWorkspaceMock(): WorkspaceState {
+  return {
+    projectDir: null,
+    engineRoot: null,
+  } as unknown as WorkspaceState;
+}
 
 // ---------------------------------------------------------------------------
 // 辅助：创建 ExtensionContext mock
@@ -90,6 +103,31 @@ function createConfigMock(
 // 测试套件
 // ===========================================================================
 
+describe('ClangdProxyManager — launcher 运行时', () => {
+  it('Given 环境变量未设置 When 构造管理器 Then 把 process.execPath 注入 VSCODE_UE_HELPER_NODE', () => {
+    const key = 'VSCODE_UE_HELPER_NODE';
+    const saved = process.env[key];
+    delete process.env[key];
+    try {
+      new ClangdProxyManager(
+        createContextMock(),
+        createConfigMock() as never,
+        createLoggerMock() as never,
+        { workspace: createWorkspaceMock() },
+      );
+
+      // launcher 依赖该变量以 Electron-as-Node 方式启动，不再要求用户装 Node
+      expect(process.env[key]).toBe(process.execPath);
+    } finally {
+      if (saved === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved;
+      }
+    }
+  });
+});
+
 describe('ClangdProxyManager — 扩展端代理管理器', () => {
   let context: vscode.ExtensionContext;
   let logger: ReturnType<typeof createLoggerMock>;
@@ -107,7 +145,7 @@ describe('ClangdProxyManager — 扩展端代理管理器', () => {
       const origPlatform = process.platform;
       Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
 
-      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never);
+      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never, { workspace: createWorkspaceMock() });
       expect(manager.launcherPath).toBe('/fake/extension/out/launcher/proxy-launcher.bat');
 
       // 恢复
@@ -124,7 +162,7 @@ describe('ClangdProxyManager — 扩展端代理管理器', () => {
         update: updateMock,
       } as unknown as vscode.WorkspaceConfiguration);
 
-      new ClangdProxyManager(context, createConfigMock() as never, logger as never);
+      new ClangdProxyManager(context, createConfigMock() as never, logger as never, { workspace: createWorkspaceMock() });
 
       // 创建时不应调用 update（读 get 用于 isActive 检查是允许的）
       expect(updateMock).not.toHaveBeenCalled();
@@ -137,23 +175,24 @@ describe('ClangdProxyManager — 扩展端代理管理器', () => {
         context,
         createConfigMock({ clangdProxyEnabled: true }) as never,
         logger as never,
+        { workspace: createWorkspaceMock() },
       );
       expect(manager.enabled).toBe(true);
     });
 
     it('enabled 默认 false', () => {
-      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never);
+      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never, { workspace: createWorkspaceMock() });
       expect(manager.enabled).toBe(false);
     });
 
     it('isActive 委托给 settingsManager.isUsingOurLauncher', () => {
-      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never);
+      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never, { workspace: createWorkspaceMock() });
       // 默认 mock 返回 undefined，所以 isActive 应为 false
       expect(manager.isActive).toBe(false);
     });
 
     it('hasBackup 委托给 settingsManager.hasBackup', () => {
-      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never);
+      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never, { workspace: createWorkspaceMock() });
       expect(manager.hasBackup).toBe(false);
     });
 
@@ -162,12 +201,13 @@ describe('ClangdProxyManager — 扩展端代理管理器', () => {
         context,
         createConfigMock({ clangdProxyLogPath: '/tmp/clangd-proxy.log' }) as never,
         logger as never,
+        { workspace: createWorkspaceMock() },
       );
       expect(manager.logPath).toBe('/tmp/clangd-proxy.log');
     });
 
     it('logPath 未配置时返回默认路径（context.logUri 下）', () => {
-      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never);
+      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never, { workspace: createWorkspaceMock() });
       // 未配置 clangdProxyLogPath 时回落到 defaultLogPath（始终有值，保证 proxy 写文件）
       expect(manager.logPath).toContain('clangd-proxy.log');
     });
@@ -181,6 +221,7 @@ describe('ClangdProxyManager — 扩展端代理管理器', () => {
         context,
         createConfigMock({ clangdProxyEnabled: false }) as never,
         logger as never,
+        { workspace: createWorkspaceMock() },
       );
       // enable 内部会调 settingsManager.enable（依赖 fs 不存在等 mocked）
       // 这里只验证：不被 enabled=false 拦截（不再 throw 'not enabled'）
@@ -231,6 +272,7 @@ describe('ClangdProxyManager — 扩展端代理管理器', () => {
 
       const manager = new ClangdProxyManager(context, configMock as never, logger as never, {
         fileExists,
+        workspace: createWorkspaceMock(),
       });
       const enableSpy = vi.spyOn(manager.settingsManager, 'enable');
 
@@ -278,6 +320,7 @@ describe('ClangdProxyManager — 扩展端代理管理器', () => {
 
       const manager = new ClangdProxyManager(context, configMock as never, logger as never, {
         fileExists,
+        workspace: createWorkspaceMock(),
       });
       const enableSpy = vi.spyOn(manager.settingsManager, 'enable');
 
@@ -318,6 +361,7 @@ describe('ClangdProxyManager — 扩展端代理管理器', () => {
 
       const manager = new ClangdProxyManager(context, configMock as never, logger as never, {
         fileExists,
+        workspace: createWorkspaceMock(),
       });
       const enableSpy = vi.spyOn(manager.settingsManager, 'enable');
 
@@ -382,7 +426,7 @@ describe('ClangdProxyManager — 扩展端代理管理器', () => {
 
   describe('disable — 禁用代理', () => {
     it('disable 调用 settingsManager.disable', async () => {
-      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never);
+      const manager = new ClangdProxyManager(context, createConfigMock() as never, logger as never, { workspace: createWorkspaceMock() });
 
       const disableSpy = vi.spyOn(manager.settingsManager, 'disable');
 
@@ -407,6 +451,7 @@ describe('ClangdProxyManager — 扩展端代理管理器', () => {
 
       new ClangdProxyManager(context, createConfigMock() as never, logger as never, {
         locator: locator as never,
+        workspace: createWorkspaceMock(),
       });
       expect(listeners.length).toBe(1);
       const fire = listeners[0];

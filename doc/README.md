@@ -8,7 +8,7 @@
 
 | 文档 | 内容 | 谁该读 |
 |---|---|---|
-| [01-architecture.md](./01-architecture.md) | 整体架构、双 esbuild、激活顺序、`.code-workspace` 检测模型、Phase 8 `WorkspaceState` / `ClangdOps`、MCP 生命周期 | 所有人（先读） |
+| [01-architecture.md](./01-architecture.md) | 整体架构、三 esbuild bundle、激活顺序、`.code-workspace` 检测模型、Phase 8 `WorkspaceState` / `ClangdOps`、MCP 生命周期 | 所有人（先读） |
 | [02-modules.md](./02-modules.md) | 10 个模块的入口、文件清单、关键类型/函数 | 改具体模块前 |
 | [04-developer-guide.md](./04-developer-guide.md) | 环境搭建、命令清单、测试、调试、新增/修改命令、打包发布、仓库陷阱 | 贡献者、新成员入门 |
 
@@ -20,7 +20,7 @@
 
 - **终端用户文档**：[`README.md`](../README.md)（功能矩阵、命令清单、配置项）
 - **每个模块内部**：`src/<module>/AGENTS.md`（模块级速查和约定）
-- **AI Agent 速查**：[`AGENTS.md`](../AGENTS.md)（OpenCode agent 上下文）
+- **AI Agent 速查**：[`src/AGENTS.md`](../src/AGENTS.md)（模块索引 / 路径别名 / 激活顺序；仓库根目录没有 `AGENTS.md`）
 
 ## 文档维护约定
 

@@ -1,7 +1,7 @@
 <!-- Parent: ../AGENTS.md -->
 # rules 模块 —— AI Agent 规则生成器
 
-> 治理参考：`.specify/memory/constitution.md` §V（Minimal, Traceable, Reversible Evolution）。本模块负责把 UE C++ 工作流约束以 `.mdc` / `copilot-instructions.md` 形式落到项目根，供 Cursor / GitHub Copilot 加载；规则文本与仓库其他约束（`AGENTS.md` / `CONTRIBUTING.md`）保持一致，不引入独立规则集。
+> 治理参考：`.qiling/planning/context/constitution.md` §V（Minimal, Traceable, Reversible Evolution）。本模块负责把 UE C++ 工作流约束以 `.mdc` / `copilot-instructions.md` 形式落到项目根，供 Cursor / GitHub Copilot 加载；规则文本与仓库其他约束（`AGENTS.md` / `CONTRIBUTING.md`）保持一致，不引入独立规则集。
 
 ## 模块概述
 
@@ -23,7 +23,7 @@
 
 ## 关键约束
 
-- **规则文本与宪法一致**：所有"必须用 UBT" / "不要直接编辑 `.clangd`" / "Live Coding 是 Windows only" 等约束，**先**在 `.specify/memory/constitution.md` 与 `AGENTS.md` 落定，再同步到本模块的规则字符串
+- **规则文本与宪法一致**：所有"必须用 UBT" / "不要直接编辑 `.clangd`" / "Live Coding 是 Windows only" 等约束，**先**在 `.qiling/planning/context/constitution.md` 与 `AGENTS.md` 落定，再同步到本模块的规则字符串
 - **不动 strings 之外**：本模块**只**导出字符串常量；不读 `vscode.workspace.*`、不写文件（写入由 `installRules` 命令负责）
 - **新增规则条目**：先改 `cursorRules.ts` 的 `UE_HELPER_RULES_MDC`，再验证 `UE_HELPER_COPILOT_INSTRUCTIONS`（从 MDC 派生）仍合理；不要在两处各维护一份独立规则
 

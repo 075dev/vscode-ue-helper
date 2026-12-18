@@ -17,6 +17,7 @@
  */
 
 import * as vscode from 'vscode';
+import * as path from 'node:path';
 import { type Logger } from '@core/logger';
 import { type Config } from '@core/config';
 import {
@@ -52,8 +53,9 @@ export async function executeGenerateCompileCommands(
   config: Config,
   logger: Logger,
   detection: DetectionHandles,
-  // [Phase 9 SSoT] 可选——为老调用方/test 留 fallback；生产 index.ts 必传
-  workspace?: WorkspaceState,
+  // [Phase 6 批次5 收敛] 必填：命令层由 activateCommands 注入，MCP 侧
+  // MCPContext.workspace 同为必填（extension.ts 激活时无条件构造）。
+  workspace: WorkspaceState,
   // [Phase 11 SSoT] silent = true 时跳过 picker，从 workspace selection 读取，供 MCP tools 调用
   silent: boolean = false,
   // [Wave2 envelope 对齐] 运行时契约:resolve 为 Envelope(D5)——无项目 →
@@ -97,7 +99,7 @@ export async function executeGenerateCompileCommands(
     }
   } else {
     project =
-      workspace?.resolveSelectedProject(projects) ??
+      workspace.resolveSelectedProject(projects) ??
       ((): ProjectInfo | undefined => {
         const sp = detection.workspaceContext.getSelectedProject();
         return sp ? projects.find((p) => p.path === sp) : undefined;
@@ -116,11 +118,11 @@ export async function executeGenerateCompileCommands(
   if (!isSilent) {
     engine =
       (await pickEngine(engines)) ??
-      workspace?.resolveSelectedEngine(engines) ??
+      workspace.resolveSelectedEngine(engines) ??
       (se ? engines.find((e) => e.path === se) : undefined);
   } else {
     engine =
-      workspace?.resolveSelectedEngine(engines) ??
+      workspace.resolveSelectedEngine(engines) ??
       (se ? engines.find((e) => e.path === se) : undefined);
   }
   if (!engine) {
@@ -173,7 +175,12 @@ export async function executeGenerateCompileCommands(
         if (!dbEntries || dbEntries.length === 0) {
           throw new Error(`Unable to read compile_commands.json at ${linkPath}`);
         }
-        const filled = await computeMissingEntries(dbEntries, project.path, logger);
+        const filled = await computeMissingEntries(
+          dbEntries,
+          // [Phase 6 批次3 收敛] 显式传项目根（等价于原 dirname(.uproject) 推导）
+          path.dirname(project.path),
+          logger,
+        );
         const helperPath = getCompletionHelperPath(project.path);
         const finalEntries = buildCompletionHelperEntry(filled.entries, helperPath);
         // [MAJOR-2] 写入目标必须是 **clangd 实际读取的那个文件**。

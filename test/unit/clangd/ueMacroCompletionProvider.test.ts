@@ -13,6 +13,7 @@ import { Config } from '@core/config';
 import { Logger } from '@core/logger';
 import type { DetectionHandles } from '@detection';
 import type { EngineInstall, ProjectInfo } from '@detection/types';
+import type { WorkspaceState } from '@core/workspace';
 
 type MockTextDocument = Pick<vscode.TextDocument, 'languageId' | 'getText' | 'offsetAt'>;
 type MockCompletionProvider = {
@@ -154,7 +155,8 @@ describe('UE 宏 completion provider (T6)', () => {
     const config = mockConfig();
     const logger = new Logger('test');
 
-    activateClangd(context, config, logger, createDetectionHandles());
+    // [Phase 6 批次6] activateClangd 的 workspace 改为必填；本用例只校验 provider 注册
+    activateClangd(context, config, logger, createDetectionHandles(), {} as unknown as WorkspaceState);
 
     const calls = vi.mocked(vscode.languages.registerCompletionItemProvider).mock.calls;
     expect(calls).toHaveLength(1);

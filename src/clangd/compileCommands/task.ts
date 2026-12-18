@@ -19,9 +19,10 @@
  *     委托给 VS Code Task system,扩展不持有 child 句柄(只能拿 `vscode.TaskExecution`),
  *     Task system 自带 lifecycle(用户 cancel task / 关窗 / reload 都会自动杀进程)。
  *     **无法注册到 SubprocessRegistry**:`executeTask` 不返回 ChildProcess,无法 `kill('SIGTERM')`。
- *   - L274 `execFileAsync('where', ['clang'])`:探测 clang 路径,**短探测** (ms 级),
- *     `await` 内完成,**不会 leak** 到函数返回之外。
- *   - L291 `execFileAsync('where', ['clangd'])`:同上,探测 clangd 路径。
+ *   - `execFileAsync('where', ['clang'])`(findClangToolchain):探测 clang 路径,
+ *     **短探测** (ms 级),超时 5s(`WHERE_PROBE_TIMEOUT_MS`),`await` 内完成,
+ *     **不会 leak** 到函数返回之外。
+ *   - `execFileAsync('where', ['clangd'])`(isClangdAvailable):同上,探测 clangd 路径。
  *   - L161 UBT 任务:同上,通过 Task system 托管,见上。
  *
  * 设计权衡:`SubprocessRegistry` 只跟踪**长时间运行 / 异步 / 跨函数生命周期**的子进程
@@ -359,12 +360,23 @@ export function buildNativeArgs(opts: Pick<BuildArgsOptions, 'project'>): string
 /* ------------------------------------------------------------------ */
 
 /**
+ * `where` 探测的超时上限（5s）——与 `locator/clangdLocator.ts` 的 where 探测
+ * 保持一致。`where` 正常是 ms 级 PATH 扫描；5s 只用来兜住 PATH 里有网络盘 /
+ * 卡死的 PATHEXT 查找，超时后按「未找到」降级（findClangToolchain → undefined、
+ * isClangdAvailable → false）。
+ */
+const WHERE_PROBE_TIMEOUT_MS = 5_000;
+
+/**
  * 通过 `where clang` 定位 clang.exe，反推 LLVM 根目录。
  * 返回 undefined 表示未找到——调用方应降级处理。
  */
 export async function findClangToolchain(): Promise<string | undefined> {
   try {
-    const { stdout } = await execFileAsync('where', ['clang']);
+    const { stdout } = await execFileAsync('where', ['clang'], {
+      windowsHide: true,
+      timeout: WHERE_PROBE_TIMEOUT_MS,
+    });
     const clangPath = stdout.trim().split('\n')[0]?.trim();
     if (!clangPath) {
       return undefined;
@@ -381,7 +393,10 @@ export async function findClangToolchain(): Promise<string | undefined> {
  */
 export async function isClangdAvailable(): Promise<boolean> {
   try {
-    const { stdout } = await execFileAsync('where', ['clangd']);
+    const { stdout } = await execFileAsync('where', ['clangd'], {
+      windowsHide: true,
+      timeout: WHERE_PROBE_TIMEOUT_MS,
+    });
     return stdout.trim().length > 0;
   } catch {
     return false;

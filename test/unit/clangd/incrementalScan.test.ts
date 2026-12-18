@@ -142,7 +142,11 @@ describe('IncrementalScan 集成测试 (Phase 7 PLAN B / per D-17 + D-18)', () =
     expect(batches[0]!.files).toHaveLength(3);
     expect(batches[0]!.headerCount).toBe(2);
     expect(batches[0]!.sourceCount).toBe(1);
-    expect(batches[0]!.totalLatencyMs).toBeGreaterThanOrEqual(100);
+    // setTimeout 与 performance.now() 走不同时钟源，容器 / 高负载下回调时刻可能
+    // 比 debounceMs 早零点几毫秒（实测 99.9ms）。留 5ms 容差仍能区分
+    // 「debounce 生效（≈100ms）」与「立即 flush（≈0ms）」。
+    const DEBOUNCE_JITTER_TOLERANCE_MS = 5;
+    expect(batches[0]!.totalLatencyMs).toBeGreaterThanOrEqual(100 - DEBOUNCE_JITTER_TOLERANCE_MS);
     // per D-17：增量扫描延迟 < 200ms
     expect(batches[0]!.totalLatencyMs).toBeLessThan(250);
 

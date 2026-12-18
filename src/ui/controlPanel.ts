@@ -112,8 +112,9 @@ export interface ControlPanelDeps {
   config: Config;
   logger: Logger;
   detection: DetectionHandles;
-  // [Phase 9 SSoT] 与 UI 其他模块一致：可选依赖，未传则 selected* fallback 到 detection
-  workspace?: WorkspaceState;
+  // [Phase 6 批次5 收敛] 必填：extension.ts 激活时无条件注入；
+  // 收敛后 selected* / selection 事件订阅不再有「未注入」分支。
+  workspace: WorkspaceState;
   clangd: ClangdHandles;
   /** [Plan Add 收束] 注入用于在 .clangd 上整体重写 Add 字段 */
   clangdOps?: ClangdOps;
@@ -179,12 +180,10 @@ export class ControlPanelProvider implements vscode.WebviewViewProvider {
 
     // [面板可用性] 用户切换项目/引擎选择后重推面板状态，按钮适用度即时刷新。
     // _view 不存在时 postMessage 静默跳过，无需等待 panelReady。
-    if (deps.workspace) {
-      const selectionListener = deps.workspace.onDidChangeSelection(() => {
-        provider.pushPanelState();
-      });
-      deps.context.subscriptions.push(selectionListener);
-    }
+    const selectionListener = deps.workspace.onDidChangeSelection(() => {
+      provider.pushPanelState();
+    });
+    deps.context.subscriptions.push(selectionListener);
     return disposable;
   }
 
@@ -288,9 +287,9 @@ export class ControlPanelProvider implements vscode.WebviewViewProvider {
         return se ? engines.find((e) => e.path === se) : undefined;
       };
       const project =
-        workspace?.resolveSelectedProject(projects) ?? legacyFindProject() ?? projects[0];
+        workspace.resolveSelectedProject(projects) ?? legacyFindProject() ?? projects[0];
       this.projectName = project?.name ?? '';
-      const engine = workspace?.resolveSelectedEngine(engines) ?? legacyFindEngine() ?? engines[0];
+      const engine = workspace.resolveSelectedEngine(engines) ?? legacyFindEngine() ?? engines[0];
       this.engineVersion = engine?.version ?? '';
       // [面板可用性] 项目/引擎存在性驱动按钮适用度与空状态（面板整体不可用）
       this.hasProject = projects.length > 0;
@@ -730,16 +729,16 @@ export class ControlPanelProvider implements vscode.WebviewViewProvider {
     try {
       // [Phase 9 SSoT] 收敛 selected* 访问
       // status 字段只展示用——单一真源是 workspace，但 workspaceContext 在 production 是 backing store
-      const sp = workspace?.selectedProject ?? detection.workspaceContext.getSelectedProject();
+      const sp = workspace.selectedProject ?? detection.workspaceContext.getSelectedProject();
       if (sp) {
         projectPath = sp;
       }
-      const se = workspace?.selectedEngine ?? detection.workspaceContext.getSelectedEngine();
+      const se = workspace.selectedEngine ?? detection.workspaceContext.getSelectedEngine();
       if (se) {
         enginePath = se;
       }
       // [Phase 9 SSoT] workspaceFile 走 workspace.workspaceFile（单一真相源；无 fallback）
-      const wsFile = workspace?.workspaceFile;
+      const wsFile = workspace.workspaceFile;
       if (wsFile) {
         workspaceFilePath = wsFile;
         hasWorkspaceFile = true;

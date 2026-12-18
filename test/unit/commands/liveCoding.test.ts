@@ -22,6 +22,7 @@ import * as vscode from 'vscode';
 import { type Logger } from '@core/logger';
 import { type Config } from '@core/config';
 import type { DetectionHandles } from '@detection';
+import type { WorkspaceState } from '@core/workspace';
 import { initI18n } from '@i18n';
 import { executeLiveCoding } from '@commands/liveCoding';
 import { tryLockBuild, unlockBuild, isBuildLocked } from '@build/lock';
@@ -60,6 +61,8 @@ describe('executeLiveCoding —— [D16] 构建互斥锁', () => {
     debug: vi.fn(),
   } as unknown as Logger;
   const detection = {} as unknown as DetectionHandles;
+  // [Phase 6 批次5] workspace 改为必填；@commands/_resolve 已整体 mock，占位即可。
+  const workspace = {} as unknown as WorkspaceState;
 
   beforeEach(() => {
     initI18n();
@@ -90,7 +93,7 @@ describe('executeLiveCoding —— [D16] 构建互斥锁', () => {
     // 模拟另一个构建正在跑
     expect(tryLockBuild()).toBe(true);
 
-    const env = await executeLiveCoding(config, logger, detection);
+    const env = await executeLiveCoding(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false, error: { code: 'OPERATION_CANCELLED' } });
     expect(mockTriggerLiveCoding).not.toHaveBeenCalled();
@@ -98,7 +101,7 @@ describe('executeLiveCoding —— [D16] 构建互斥锁', () => {
   });
 
   it('正常路径 → 成功,且结束后释放锁', async () => {
-    const env = await executeLiveCoding(config, logger, detection);
+    const env = await executeLiveCoding(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: true });
     expect(mockTriggerLiveCoding).toHaveBeenCalledTimes(1);
@@ -110,7 +113,7 @@ describe('executeLiveCoding —— [D16] 构建互斥锁', () => {
     // 调用方已持锁（build 的"编辑器运行中转发 Live Coding"路径）
     expect(tryLockBuild()).toBe(true);
 
-    const env = await executeLiveCoding(config, logger, detection, undefined, false, true);
+    const env = await executeLiveCoding(config, logger, detection, workspace, false, true);
 
     expect(env).toMatchObject({ ok: true });
     expect(mockTriggerLiveCoding).toHaveBeenCalledTimes(1);
@@ -122,7 +125,7 @@ describe('executeLiveCoding —— [D16] 构建互斥锁', () => {
       error: new Error('editor not running'),
     });
 
-    const env = await executeLiveCoding(config, logger, detection);
+    const env = await executeLiveCoding(config, logger, detection, workspace);
 
     expect(env).toMatchObject({ ok: false });
     expect(isBuildLocked()).toBe(false);
@@ -131,7 +134,7 @@ describe('executeLiveCoding —— [D16] 构建互斥锁', () => {
   it('锁被占用时不解析项目(快速拒绝)', async () => {
     expect(tryLockBuild()).toBe(true);
 
-    await executeLiveCoding(config, logger, detection);
+    await executeLiveCoding(config, logger, detection, workspace);
 
     // 快速拒绝路径不应该已经去解析项目/引擎
     expect(mockResolveProjectOrPick).not.toHaveBeenCalled();

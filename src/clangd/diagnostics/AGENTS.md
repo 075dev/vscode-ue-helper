@@ -1,7 +1,7 @@
 <!-- Parent: ../AGENTS.md -->
 # clangd/diagnostics —— "Diagnose Clangd Project" 检查器
 
-> 治理参考：`.specify/memory/constitution.md` §III（Localized, Observable, Resource-Safe UX）。本目录是 `vscodeUEHelper.diagnoseProject` 命令的内部检查器集合；输出走 i18n 双语文本 + 结构化报告，**不**自动修复，只诊断。
+> 治理参考：`.qiling/planning/context/constitution.md` C6（用户可见文案走 i18n）。本目录是 `vscodeUEHelper.diagnoseProject` 命令的内部检查器集合；输出走 i18n 双语文本 + 结构化报告，**不**自动修复，只诊断。
 
 ## 模块概述
 

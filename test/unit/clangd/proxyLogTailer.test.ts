@@ -217,16 +217,21 @@ describe('ProxyLogTailer', () => {
     const fsMod = await import('node:fs');
     const realOpen = fsMod.promises.open;
     const openSpy = vi.spyOn(fsMod.promises, 'open').mockImplementation(async (...args) => {
-      const handle = await realOpen(...(args as Parameters<typeof realOpen>));
-      const realRead = handle.read.bind(handle);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (handle as any).read = async (...rargs: unknown[]) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const result = await (realRead as any)(...rargs);
-        // 关键：read 已读到数据，但 flushLines 还没跑 —— 此刻 dispose
-        tailer.dispose();
-        return result;
+      const handle = await realOpen(...args);
+      // FileHandle.read 是重载方法：这里按「透传任意参数」的形态包装，
+      // 只为在 read 完成、flushLines 之前精确插入一次 dispose()。
+      const realRead = handle.read.bind(handle) as unknown as (
+        ...rargs: unknown[]
+      ) => Promise<unknown>;
+      const patched = {
+        read: async (...rargs: unknown[]): Promise<unknown> => {
+          const result = await realRead(...rargs);
+          // 关键：read 已读到数据，但 flushLines 还没跑 —— 此刻 dispose
+          tailer.dispose();
+          return result;
+        },
       };
+      (handle as unknown as typeof patched).read = patched.read;
       return handle;
     });
 

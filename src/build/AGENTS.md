@@ -1,7 +1,7 @@
 <!-- Parent: ../AGENTS.md -->
 # build 模块知识库
 
-> 治理参考：`.specify/memory/constitution.md`。本模块是宪法 §I（Windows-First Unreal Scope）与 §III（Localized, Observable, Resource-Safe UX）的硬约束落地点：**仅 Windows** —— UE 5.2+、MSVC 工具链、Windows SDK。Mac / Linux 不在产品范围。即使 `BuildPlatform` 类型上仍存在 `'Mac' | 'Linux'` 历史分支，运行时路径与 UI 入口都以 Windows only 为准；遗留分支保留仅为类型兼容，不应作为新代码决策依据（宪法 §V：reversible evolution，避免扩大兼容面）。
+> 治理参考：`.qiling/planning/context/constitution.md`。本模块是宪法 C5（技术栈红线：平台 win32）与 §III（Localized, Observable, Resource-Safe UX）的硬约束落地点：**仅 Windows** —— UE 5.2+、MSVC 工具链、Windows SDK。Mac / Linux 不在产品范围。即使 `BuildPlatform` 类型上仍存在 `'Mac' | 'Linux'` 历史分支，运行时路径与 UI 入口都以 Windows only 为准；遗留分支保留仅为类型兼容，不应作为新代码决策依据（宪法 §V：reversible evolution，避免扩大兼容面）。
 
 ## 模块概述
 
@@ -28,7 +28,7 @@
 
 ## 平台范围
 
-**Windows-only**（宪法 §I）：
+**Windows-only**（宪法 C5 技术栈红线：平台 win32）：
 - UBT / Live Coding / Editor 启动全部 Windows-only。
 - `package.json#platforms: ['win32']`；`vscodeUEHelper.liveCoding` / `setSystemIncludes` 在 `when: isWindows` 下提供。
 - `pickPlatform()` UI 选项冻结为 `Win64` 单选；`BuildPlatform` 类型仍包含 `'Mac' | 'Linux'` 是历史保留分支，**新代码不要为这些分支写新逻辑**。
@@ -126,7 +126,7 @@ Windows 上 `.bat` 不能直接 `spawn`（Node 抛 `EINVAL`），因此要用 `c
 
 **未就绪态**：`workspace` 未注入，或 `projectFile` / `engineRoot` 任一缺失 → `provideTasks()` 返回**空数组**，表现为「没有可用的构建任务」；不提供误导性的占位任务，也不抛错。
 
-**接线**：`activateBuild(context, config, logger, detection, workspace?)` 把 `workspace` 注入 provider，`src/extension.ts` 调用时传入 `WorkspaceState` —— 该参数可选（老调用方 / test 兼容），未注入时 provider 不提供任何任务。
+**接线**：`activateBuild(context, config, logger, detection, workspace)` 把 `workspace` 注入 provider，`src/extension.ts` 激活时无条件注入（[Phase 6 批次6] 该参数已收紧为必填）。`UBTTaskProvider` 构造签名仍保留 `WorkspaceState | undefined`，未就绪态时 provider 不提供任何任务。
 
 **已知边界（勿当缺陷）**：Task 路径**直接 spawn UBT**，不经过 `commands/build.ts` 的 `executeBuild` 管线 —— 因此它不参与 `lock.ts` 的构建互斥锁，也**不写构建快照**（MCP 的 `ue_get_build_errors` 读不到 Task 构建的结果）。彻底统一需要把 Task 改成 `vscode.CustomExecution` 回调 `executeBuild`（架构级改动，另排期）。
 
@@ -259,7 +259,7 @@ interface BuildResult {
 
 - 命令 handler 通过 `WorkspaceState` 拿 `selectedProject` / `engineRoot` / `uprojectPath`，**不**直接读 `vscode.workspace.workspaceFile`。
 - `ubtPath` 由 `src/build/ubt.ts` 内部基于 `WorkspaceState.engineRoot` 派生，**禁止**在调用方层拼接。
-- 编译相关解析（MSVC / UBT / linker）集中在 `@parsers`，本模块只调用，不重新实现。
+- 编译相关解析（MSVC / UBT / linker）集中在 `src/parsers/`，本模块只调用（相对路径 `../parsers/*`，`tsconfig.json` 未配置 `@parsers` 别名），不重新实现。
 
 ## DDD 分层（未启用）
 

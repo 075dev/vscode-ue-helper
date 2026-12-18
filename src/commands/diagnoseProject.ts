@@ -24,8 +24,9 @@ import { resolveProjectOrPick } from '@commands/_resolve';
 export async function executeDiagnoseProject(
   logger: Logger,
   detection: DetectionHandles,
-  // [Phase 9 SSoT] 可选——为老调用方/test 留 fallback；生产 index.ts 必传
-  workspace?: WorkspaceState,
+  // [Phase 6 批次4 收敛] 必填：命令层由 activateCommands 注入 workspace，
+  // 下游 clangd/diagnoseProject 同步收紧；项目未检测到由 resolveProjectOrPick 判空覆盖。
+  workspace: WorkspaceState,
   // [Phase 9 SSoT 收尾] 可选——为老调用方/test 留 fallback；生产 index.ts 必传，让 .clangd 读取走 ClangdOps 单一入口
   clangdOps?: ClangdOps,
 ): Promise<Envelope> {

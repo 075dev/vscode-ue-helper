@@ -1,12 +1,12 @@
 <!-- Parent: ../AGENTS.md -->
 # clangd 模块知识库
 
-> 治理参考：`.specify/memory/constitution.md`。所有架构与行为约束必须与该 constitution 一致；冲突以 constitution 为准。本模块是 Constitution §II（Single Sources of Truth and Boundary Discipline）的主战场：`.clangd` 读写统一走 `ClangdOps`，工作区路径派生统一走 `WorkspaceState`。
+> 治理参考：`.qiling/planning/context/constitution.md`。所有架构与行为约束必须与该 constitution 一致；冲突以 constitution 为准。本模块是 Constitution §II（Single Sources of Truth and Boundary Discipline）的主战场：`.clangd` 读写统一走 `ClangdOps`，工作区路径派生统一走 `WorkspaceState`。
 
 ## 平台与范围
 
 - **仅 Windows**：UE 5.2+、MSVC 工具链、Windows SDK；Mac/Linux 不在本模块的支持范围。VS Code 设置面仅暴露 Windows 上有意义的选项。
-- 详细约束见 constitution §I（Windows-First Unreal Scope）与 §III（Localized, Observable, Resource-Safe UX）。
+- 详细约束见 constitution C5（技术栈红线：平台 win32）与 §III（Localized, Observable, Resource-Safe UX）。
 
 ## 模块概述
 

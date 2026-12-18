@@ -1,7 +1,7 @@
 # 01 — 整体架构
 
-> 适用版本：0.1.0+（Phase 8 架构）。本指南受 [`.specify/memory/constitution.md`](../../.specify/memory/constitution.md) 治理：
-> 一切与宪法冲突的描述必须以宪法为准（见 §Governance）。宪法主要相关条款：I. Windows-First Unreal Scope；II. Single Sources of Truth（`WorkspaceState` / `ClangdOps`）；III. 双语 UX / 模块前缀日志 / 资源释放 / 原子写；IV. 验证门禁；V. 最小可追溯依赖与架构。
+> 适用版本：0.1.0+（Phase 8 架构）。本指南受 [`.qiling/planning/context/constitution.md`](../.qiling/planning/context/constitution.md) 治理：
+> 一切与宪法冲突的描述必须以宪法为准。宪法使用 C1–C8 编号（C1 子进程统一收口 / C2 命令注册统一入口 / C3 MCP dispatch 双轨语义 / C4 安全底线 / C5 技术栈红线 / C6 用户可见文案走 i18n / C7 新能力配单测 / C8 错误出口统一）；本文最相关的是 C1、C2、C5–C8。
 
 ## 项目定位
 
@@ -13,26 +13,24 @@ VSCodeUEHelper 是 VS Code 扩展，给 Unreal Engine 5.2+ C++ 开发用：
 - VS Code MCP Provider 集成（Copilot Chat 可调用 UE 构建和项目工具）
 - 状态栏 + 控制面板 Webview + QuickPick + Problems 面板
 
-**产品边界（宪法 I）**：本插件只支持 Windows 10/11 + Unreal Engine 5.2+ + MSVC + Windows SDK + VS Code 1.85+ + Node.js 18+。`package.json#platforms` 仅声明 `win32`；`vscodeUEHelper.platform` 配置虽有 `Win64/Mac/Linux` 三个枚举值，但产品对外承诺仅 Windows，Mac/Linux 不在支持范围。除非宪法明确修订，不引入 Mac/Linux 路径代码或文档。
+**产品边界（宪法 C5 技术栈红线）**：本插件只支持 Windows 10/11 + Unreal Engine 5.2+ + MSVC + Windows SDK + VS Code 1.85+ + Node.js 18+。`package.json#platforms` 仅声明 `win32`；`vscodeUEHelper.platform` 配置虽有 `Win64/Mac/Linux` 三个枚举值，但产品对外承诺仅 Windows，Mac/Linux 不在支持范围。除非宪法明确修订，不引入 Mac/Linux 路径代码或文档。
 
 代码融合自两个上游项目（避免版本耦合，全部重写）：
 
 - `rmoubayed/engine-link`（v3）：UBT 流水线、Live Coding、引擎发现、MCP 集成
 - `boocs/unreal-clangd`（v3）：clangd 配置、compile_commands.json 维护、preparse-includes
 
-## 双 bundle 设计（关键）
+## 三 bundle 设计（关键）
 
-`esbuild.config.mjs` 同时构建两个产物：
+`esbuild.config.mjs` 同时构建三个产物：
 
 | 产物                 | 用途                            | 依赖                               |
 | -------------------- | ------------------------------- | ---------------------------------- |
 | `out/extension.js`   | 主扩展，VS Code 加载            | `vscode` 标 external，由运行时提供 |
-| `out/clangdProxy.js` | clangd LSP 代理 CLI，独立子进程 | 不依赖 `vscode`，纯 Node           |
+| `out/clangdProxy.js` | clangd LSP 代理 CLI，独立子进程 | 不依赖 `vscode`，纯 Node（`external: []`） |
+| `out/mcpServer.js`   | MCP stdio 子进程，由 VS Code 的 MCP provider 拉起 | 不依赖 `vscode`，纯 Node（`external: []`） |
 
-构建时还会生成两个 launcher 脚本：
-
-- `out/launcher/proxy-launcher.bat`（Windows）
-- `out/launcher/proxy-launcher.sh`（Unix，chmod 755，Windows 上失败被吞掉）
+构建时还会生成 Windows launcher：`out/launcher/proxy-launcher.bat`（Unix 的 `.sh` 已不再生成——产品仅支持 Windows）。
 
 启用代理的方式：把 `clangd.path` 指向 launcher 脚本，配合 `clangd.useScriptAsExecutable=true`。
 
@@ -112,11 +110,11 @@ UE 项目通常几十 GB、几千个 `.cpp` 文件，递归扫描会卡顿；wor
 
 **`applyAddFlags(flags)`**：Add 操作的统一入口，把 `.clangd` 的 `CompileFlags.Add` **整体替换**为给定数组（不做过滤/合并的脆弱拼接）。
 
-**迁移状态**：Phase 8 仍在迁移中，老模块（`writeClangdConfig` / `findClangdConfig` 等）保留兼容。
+**迁移状态**：Phase 9 已删除老模块的直接写盘 API（`writeClangdConfig` / `findClangdConfig`），`.clangd` 读写统一走 `ClangdOps`。
 
-## 双 esbuild 之间的耦合
+## esbuild bundle 之间的耦合
 
-主扩展和代理 CLI 共享同一份 `tsconfig.json` 路径别名（`@core/*` / `@clangd/*` 等），但代理 CLI **不依赖 `vscode`**。这意味着：
+主扩展、代理 CLI 与 MCP stdio 子进程共享同一份 `tsconfig.json` 路径别名（`@core/*` / `@clangd/*` 等），但代理 CLI 与 MCP 子进程**不依赖 `vscode`**（esbuild 里 `external: []`）。这意味着：
 
 - 代理侧代码只能用 `node:*` API
 - 代理侧代码不能调 `vscode.window.*` —— 它的「日志」通过 stderr 或 `--log-path` 指定的文件
@@ -148,6 +146,11 @@ MCP 子进程 stdout 只用于协议帧；命令仍在扩展宿主执行，以�
 工作区状态。带命令的工具等待执行完成并返回命令结果。`useMCP` 的 `auto` 只向
 Visual Studio Code 宿主发布 Provider，`always` 面向任何实现此 VS Code API 的宿主，
 `never` 不发布定义。VS Code 未提供该 API 时记录警告，不影响扩展其他功能。
+
+`MCPBridgeServer` 按职责拆为同目录四个模块（第 7 步结构拆分，行为不变）：`bridge.ts` 只管
+命名管道与 token 生命周期、请求派发；`bridgeProtocol.ts` 放协议常量、请求形状/字段校验与
+token 比对；`bridgeFraming.ts` 负责按行分帧与消息体积上限；`bridgeResponse.ts` 负责成功/失败
+回写帧的序列化。
 
 此注册面向 VS Code MCP 客户端（包括 Copilot Chat）；Cursor / Claude Code 不消费
 VS Code Provider 注册，仍需要单独的客户端集成。
@@ -215,6 +218,6 @@ extension.ts
 4. **MSVC 错误正则**在 `package.json#contributes.problemMatchers` 和 `src/parsers/msvcParser.ts` **两处定义**，必须同步
 5. **所有 VS Code 资源**（命令、状态栏、Watcher、DiagnosticCollection）必须 push 到 `context.subscriptions`
 6. **新增命令 4 步**：`package.json` 定义 → `commands/xxx.ts` 实现 → `commands/index.ts` 注册 → i18n 双语 key
-7. **宪法优先**：当本指南、`README.md`、`AGENTS.md`、Spec Kit 命令、源码或 PR 描述出现冲突，以 `.specify/memory/constitution.md` 为准；不能解决的冲突按宪法 §Governance 升级为修订（MUST NOT silently ignored）。
+7. **宪法优先**：当本指南、`README.md`、`AGENTS.md`、源码或 PR 描述出现冲突，以 `.qiling/planning/context/constitution.md` 为准；不能解决的冲突按宪法的修订流程升级为修订（MUST NOT silently ignored）。
 8. **MCP tool calls return real command results**：VS Code-managed calls use `callToolResultAsync` over the authenticated local bridge and await `commands/*:executeXxx` (`silent=true` skips pickers); the synchronous `callTool` API is compatibility-only.
 9. **completionMode 已废弃**：`package.json` 不再暴露 `vscodeUEHelper.completionMode`，`Config` 的 `CompletionMode` 类型 alias 已删除（H4-B 决策）。所有补全走 `slow` 单路径；状态栏不再提供 fast/slow 切换。

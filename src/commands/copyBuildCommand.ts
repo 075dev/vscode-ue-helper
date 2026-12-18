@@ -43,7 +43,8 @@ export async function executeCopyBuildCommand(
   config: Config,
   logger: Logger,
   detection: DetectionHandles,
-  workspace?: WorkspaceState,
+  // [Phase 6 批次5 收敛] 必填：命令层由 activateCommands 注入（本命令不经 MCP dispatch）
+  workspace: WorkspaceState,
   mode: CopyBuildCommandMode = 'build',
   deps: CopyBuildCommandDeps = {},
 ): Promise<Envelope> {

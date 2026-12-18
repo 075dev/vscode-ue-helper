@@ -21,6 +21,9 @@
  *     **同步 await** 走 Promise,函数返回时 child 已 close,**不会 leak**。
  *   - `spawn(cl, [])`:cl.exe banner 探测 MSVC 版本,await close 后函数返回。
  *
+ * 两处探测都受 `PROBE_TIMEOUT_MS`(5s) 约束:超时先 `child.kill()` 再按
+ * 「探测失败」降级(`discoverSystemIncludes` → null / `readMsvcVersion` → null)。
+ *
  * [add-003] 原 where / clangd --version 两处 execFile 探测随 findClangdExecutable /
  * readInstalledDir 一并迁移至 locator/clangdLocator.ts(同样的 await 短探测模式)。
  *
@@ -40,20 +43,70 @@ import { type Logger } from '@core/logger';
 import { findClangdShared, locateClangDriverFrom } from './locator/clangdLocator';
 
 /**
+ * 外部探测子进程的超时上限（5s）。
+ *
+ * 为什么是 5s：
+ *   - 与仓库既有探测保持一致 —— `locator/clangdLocator.ts` 的 `where clangd` /
+ *     `clangd --version`、`build/editorDetect.ts` 的注册表查询都是 5000ms。
+ *   - 三个探测的正常耗时都在百毫秒级：`cl.exe` 只打印 banner；`where` 是 PATH 扫描；
+ *     `clang++ -v -E -xc++ -` 需要展开系统 include 树，是三者中最慢的一个，
+ *     冷启动 / 杀毒软件扫描下也在 1s 量级。5s 只是「明显卡死」的判定线，
+ *     不放宽到让慢机器误伤。
+ *   - 探测发生在首启 / 用户主动改设置这类交互路径上，5s 是肉眼可接受的等待上限；
+ *     再长会让命令看起来像假死。
+ *
+ * 超时后 `child.kill()` 并 reject/resolve(null)，由调用方走既有的
+ * 「探测失败 → 降级」路径（`discoverSystemIncludes` 返回 null、
+ * `readMsvcVersion` 返回 null）。
+ */
+const PROBE_TIMEOUT_MS = 5_000;
+
+/**
  * Spawn a process, capture its stderr, and end its stdin immediately so
  * the child doesn't hang waiting for input (e.g. clang -E - reads stdin).
  * Returns the full stderr string. Always resolves — child exit code is
  * ignored because `clang -E` exits non-zero when there's no input file.
+ *
+ * 超过 `timeoutMs` 仍未 close → kill 子进程并 reject（调用方按探测失败降级）。
+ *
+ * @param timeoutMs 仅单测需要注入短超时；生产调用使用 PROBE_TIMEOUT_MS
  */
-function runWithEofStdin(file: string, args: string[]): Promise<{ stderr: string }> {
+export function runWithEofStdin(
+  file: string,
+  args: string[],
+  timeoutMs: number = PROBE_TIMEOUT_MS,
+): Promise<{ stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, { windowsHide: true });
     let stderr = '';
+    let settled = false;
+
+    const settle = (fn: () => void): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      // 先杀进程再 reject：否则探测进程会在后台继续占用句柄
+      child.kill();
+      reject(
+        new Error(`[windowsSdk] probe timed out after ${timeoutMs}ms: ${file} ${args.join(' ')}`),
+      );
+    }, timeoutMs);
+
     child.stderr.on('data', (chunk: Buffer) => {
       stderr += chunk.toString('utf-8');
     });
-    child.on('error', reject);
-    child.on('close', () => resolve({ stderr }));
+    child.on('error', (err) => settle(() => reject(err)));
+    child.on('close', () => settle(() => resolve({ stderr })));
     // Tell clang there's no input — `-E -` would otherwise block on stdin.
     child.stdin.end();
   });
@@ -389,11 +442,33 @@ export async function readMsvcVersion(
     const child = spawn(cl, [], { windowsHide: true });
     let stdout = '';
     let stderr = '';
+    let settled = false;
+
+    const settle = (value: string | null): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+
+    // 超时 = 探测失败（版本未知）：kill 后按 null 降级，调用方仍能拿到
+    // msvcRoot / sdkRoot，只是少了 -fms-compatibility-version。
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      child.kill();
+      settle(null);
+      logger?.warn(`[windowsSdk] cl.exe probe timed out after ${PROBE_TIMEOUT_MS}ms: ${cl}`);
+    }, PROBE_TIMEOUT_MS);
+
     child.stdout.on('data', (c: Buffer) => (stdout += c.toString('utf-8')));
     child.stderr.on('data', (c: Buffer) => (stderr += c.toString('utf-8')));
     child.on('error', (err) => {
       logger?.warn(`[windowsSdk] cl.exe spawn failed: ${err.message}`);
-      resolve(null);
+      settle(null);
     });
     // cl.exe exits after printing banner; ignore exit code.
     child.on('close', () => {
@@ -403,7 +478,7 @@ export async function readMsvcVersion(
           `[windowsSdk] could not extract MSVC version from cl.exe output (stdout=${stdout.length} chars, stderr=${stderr.length} chars)`,
         );
       }
-      resolve(version);
+      settle(version);
     });
   });
 }

@@ -1,6 +1,6 @@
 # 04 — 开发指南
 
-> 面向维护者和贡献者：环境搭建、命令清单、新增/修改/调试、测试、打包。本指南受 [`.specify/memory/constitution.md`](../../.specify/memory/constitution.md) 治理；质量门禁、依赖纪律、修订流程以宪法 IV–V 为准。
+> 面向维护者和贡献者：环境搭建、命令清单、新增/修改/调试、测试、打包。本指南受 [`.qiling/planning/context/constitution.md`](../.qiling/planning/context/constitution.md) 治理（实际条款为 C1–C8；质量门禁见 C7、依赖与平台红线见 C5），冲突以宪法为准。
 
 ## 1. 环境要求
 
@@ -28,7 +28,7 @@ npm run build
 
 ```bash
 # ===== 构建 =====
-npm run build           # clean + esbuild → out/extension.js + out/clangdProxy.js + launcher
+npm run build           # clean + esbuild → out/extension.js + out/clangdProxy.js + out/mcpServer.js + launcher
 npm run watch           # esbuild watch 模式（VS Code F5 用此）
 npm run clean           # 只删 out/src 和 out/test（防 .vsix 残留），不动 out/extension.js
 
@@ -91,10 +91,12 @@ npx vitest run --coverage
 
 | 维度       | 阈值 |
 | ---------- | ---- |
-| lines      | 80%  |
-| functions  | 80%  |
-| branches   | 75%  |
-| statements | 80%  |
+| lines      | 75%  |
+| functions  | 70%  |
+| branches   | 70%  |
+| statements | 75%  |
+
+> 阈值来自 `vitest.config.ts#coverage.thresholds`（按 FIX-PLAN 阶梯校准的当前值）。是否上调到 80/80/75/80 属于后续建议项，改动需连同测试补强一起评审。
 
 排除：`src/extension.ts`、`src/**/*.d.ts`。
 
@@ -281,7 +283,7 @@ npm run package
 code --install-extension vscode-ue-helper-<version>.vsix
 ```
 
-完整细节与回滚流程见 [docs/RELEASE.md](../../docs/RELEASE.md)。
+完整的 Marketplace 提交流程与回滚流程**尚未建立**（原 `docs/RELEASE.md` 引用已失效）；本节只覆盖本地打包与 `npm run publish`。
 
 `.vsix` 内容（由 `.vscodeignore` 控制）：
 
@@ -301,7 +303,7 @@ npm run publish    # 需要 vsce 已登录 publisher: 'vscode-ue-helper'
 
 ## 12. 关键约定回顾
 
-- **产品边界（宪法 I）**：Windows 10/11 + UE 5.2+ + MSVC + Windows SDK 是唯一受支持环境；`package.json#platforms = ["win32"]`；非 Windows 路径 / 文档 / 测试需宪法修订才能引入
+- **产品边界（宪法 C5）**：Windows 10/11 + UE 5.2+ + MSVC + Windows SDK 是唯一受支持环境；`package.json#platforms = ["win32"]`；非 Windows 路径 / 文档 / 测试需宪法修订才能引入
 - **28 个命令**：完整列表见 `package.json#contributes.commands` 与 [doc/02-modules.md §6](../02-modules.md#6-srccommands--28-个-vs-code-命令)；新增命令按宪法 II 通过 `WorkspaceState` / `ClangdOps` 派生状态，遵守 §6.4 步流程
 - **TypeScript strict 全开**（`strict` / `noUncheckedIndexedAccess` / `noUnusedLocals/Parameters` / `noImplicitReturns` / `noFallthroughCasesInSwitch`）
 - **路径别名**（`@core/*` 等），**禁止**相对导入
@@ -320,7 +322,7 @@ npm run publish    # 需要 vsce 已登录 publisher: 'vscode-ue-helper'
 | `npm test` 实际是 `npm run test:unit` 的别名 | 别误以为存在 `test:integration` 而跳过                             | 看 `package.json#scripts.test`：`"test": "npm run test:unit"`，无 integration 入口                            |
 | `completionMode` 设置已删除（H4-B）          | 不要再写 fast/slow 分支或新增 `vscodeUEHelper.completionMode` 设置 | `package.json` 已无该键；`src/core/config.ts` 的 `CompletionMode` 类型 alias 已删除；所有补全走 `slow` 单路径 |
 | `.bak` 测试文件未 gitignore                  | 可能误提交                                                         | `test/unit/commands/*.bak` 别 commit                                                                          |
-| MCP 在普通 VS Code no-op                     | 改 MCP 时假设 always-on 会出错                                     | 看 `src/mcp/lifecycle.ts`                                                                                     |
+| MCP 在普通 VS Code no-op                     | 改 MCP 时假设 always-on 会出错                                     | 看 `vscodeUEHelper.useMCP`（`auto` 仅在 VS Code 内启用、`never` 全关）与 `src/mcp/provider.ts`                 |
 | chokidar 没 mock                             | fileWatcher 测试卡住进程                                           | `test/unit/setup.ts` 已 mock                                                                                  |
 | headerWatcher 已删                           | 不要重新加回主动 watcher                                           | Phase 8 改被动诊断模式                                                                                        |
 | `out/` 必须清理                              | `npm run clean` 只清 out/src test                                  | `npm run build` 内部已 clean + bundle                                                                         |
@@ -335,4 +337,4 @@ npm run publish    # 需要 vsce 已登录 publisher: 'vscode-ue-helper'
 | `scripts/measure-proxy-overhead.mjs` | LSP 代理性能采样（baseline/after/diff）                                                    |
 | `scripts/extract-ue-docs.ts`         | UE 源码头注释抽取（用 `npx tsx scripts/extract-ue-docs.ts --engine="..." --output="..."`） |
 
-无 CI / pre-commit / Husky 配置。所有门禁靠开发者本地命令。
+质量门禁由 `.github/workflows/ci.yml` 在 push / PR 时自动跑（`ubuntu-latest` + Node 20，依次 `typecheck` → `lint` → `test:unit`）；`format:check`、`test:e2e` 与覆盖率阈值不在 CI 中执行。仓库无 pre-commit / Husky 配置，本地仍需自行跑门禁三连。

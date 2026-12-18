@@ -44,7 +44,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type { Logger } from '@core/logger';
-import type { WorkspaceState } from '@core/workspace';
 // [D14] DB 读写原语（原子写 + 紧凑序列化）
 import {
   readCompileCommands,
@@ -328,12 +327,17 @@ function cloneEntryForFile(template: Entry, missingFile: string): Entry | undefi
  */
 export async function computeMissingEntries(
   entries: Entry[],
-  projectPath: string,
+  /**
+   * 项目根（`.uproject` 所在目录）。
+   *
+   * [Phase 6 批次3 收敛] 由调用方解析后显式传入（必填），本函数不再
+   * `workspace?.projectDir ?? path.dirname(projectPath)` 二次推导 —— 生产调用点
+   * （`generateCompileCommands` / `createProject`）从未注入 workspace，
+   * 路径根必须保持调用方手里的 `projectDir`，避免与 SSoT 各算一套。
+   */
+  projectDir: string,
   logger?: Logger,
-  workspace?: WorkspaceState,
 ): Promise<{ result: FillResult; entries: Entry[] }> {
-  const projectDir = workspace?.projectDir ?? path.dirname(projectPath);
-
   // 1. 构建规范化（大小写不敏感）的已存在文件集合
   const existingFileKeys = new Set(entries.map((e) => normalizeComparableKey(e.file)));
   logger?.info(`[fillMissingCompileCommands] existing entries: ${existingFileKeys.size}`);
@@ -438,12 +442,10 @@ export async function computeMissingEntries(
  */
 export async function fillMissingCompileCommands(
   jsonPath: string,
-  projectPath: string,
+  /** [Phase 6 批次3 收敛] 项目根，由调用方解析后显式传入（见 computeMissingEntries） */
+  projectDir: string,
   logger?: Logger,
-  workspace?: WorkspaceState,
 ): Promise<FillResult | undefined> {
-  const projectDir = workspace?.projectDir ?? path.dirname(projectPath);
-
   logger?.info(`[fillMissingCompileCommands] ENTRY jsonPath=${jsonPath}, projectDir=${projectDir}`);
 
   // 1. 读取现有的 compile_commands.json
@@ -460,12 +462,7 @@ export async function fillMissingCompileCommands(
     return undefined;
   }
 
-  const { result, entries: next } = await computeMissingEntries(
-    entries,
-    projectPath,
-    logger,
-    workspace,
-  );
+  const { result, entries: next } = await computeMissingEntries(entries, projectDir, logger);
 
   // 2. 原子写回（仅在真的补出了条目时写）
   if (result.added.length > 0) {

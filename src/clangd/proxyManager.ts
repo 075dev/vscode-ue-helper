@@ -28,6 +28,7 @@ import { type Config } from '@core/config';
 import { type Logger } from '@core/logger';
 import type { WorkspaceState } from '@core/workspace';
 import { ClangdLocator } from './locator/clangdLocator';
+import { setLauncherNodeRuntime } from './proxy/launcherRuntime';
 import { ClangdSettingsManager } from './proxy/settingsManager';
 import { buildStatus, type ClangdProxyStatus } from './proxy/status';
 import { resolveUBTPath } from '@build/ubt';
@@ -48,12 +49,11 @@ export interface ClangdProxyManagerDependencies {
    * ready，WorkspaceState getter 返回 null 并触发 _notifyMissing（永久污染 _notifiedFields），
    * 导致后续即使 ready 也拿不到值。改成持 workspace 引用，enable 时（用户手动操作，通常
    * ready 后）动态读，避免构造时污染。
+   *
+   * [Phase 6 批次6 收敛] 必填：唯一构造点 activateClangd 恒持有 workspace；
+   * 原 projectDir / engineRoot 字符串快照字段已删除（dead code，测试从未使用）。
    */
-  readonly workspace?: WorkspaceState;
-  /** @deprecated 用 workspace.projectDir 动态读；保留向后兼容（测试/旧调用方） */
-  readonly projectDir?: string;
-  /** @deprecated 用 workspace.engineRoot 动态读；保留向后兼容（测试/旧调用方） */
-  readonly engineRoot?: string;
+  readonly workspace: WorkspaceState;
 }
 
 export class ClangdProxyManager implements vscode.Disposable {
@@ -79,11 +79,18 @@ export class ClangdProxyManager implements vscode.Disposable {
     private readonly context: vscode.ExtensionContext,
     private readonly config: Config,
     private readonly logger: Logger,
-    private readonly deps: ClangdProxyManagerDependencies = {},
+    private readonly deps: ClangdProxyManagerDependencies,
   ) {
     // Windows-only：launcher 固定为 .bat（其他平台不在本插件支持范围）
     this.launcherPath = this.context.asAbsolutePath('out/launcher/proxy-launcher.bat');
     this.settingsManager = new ClangdSettingsManager(this.context, this.launcherPath);
+
+    // [P1] launcher 不再依赖 PATH 里的 node：把自己的 Electron 可执行文件写进
+    // VSCODE_UE_HELPER_NODE（clangd 由同进程的 clangd 扩展 spawn，会继承该环境变量），
+    // launcher 侧以 ELECTRON_RUN_AS_NODE=1 当作 Node 运行。
+    if (setLauncherNodeRuntime()) {
+      this.logger.info(`[proxyManager] launcher runtime: ${process.execPath} (ELECTRON_RUN_AS_NODE=1)`);
+    }
 
     // [add-003 / D8] clangd 路径解析收敛到 ClangdLocator（懒探测，构造零 IO）；
     // 候选链语义与原 resolveRealClangdPath 一致，另含 where 命令级（行为统一点）。
@@ -425,10 +432,10 @@ export class ClangdProxyManager implements vscode.Disposable {
 
     // [Phase 8] UE 诊断被动响应模式参数
     // extension 侧解析 UBT target/路径，proxy 是 vscode-free 进程无法调用 ueHelpers
-    // 动态从 workspace 读 projectDir/engineRoot（enable 时 detection.ready 已完成），
-    // fallback 旧快照字段（向后兼容）
-    const projectDir = this.deps.workspace?.projectDir ?? this.deps.projectDir ?? undefined;
-    const engineRoot = this.deps.workspace?.engineRoot ?? this.deps.engineRoot ?? undefined;
+    // 动态从 workspace 读 projectDir/engineRoot（enable 时 detection.ready 已完成）
+    // [Phase 6 批次6] 旧 projectDir/engineRoot 快照兜底已删除，只保留 workspace 单一来源。
+    const projectDir = this.deps.workspace.projectDir ?? undefined;
+    const engineRoot = this.deps.workspace.engineRoot ?? undefined;
     if (projectDir) {
       args.push('--project-dir', projectDir);
       if (engineRoot) {

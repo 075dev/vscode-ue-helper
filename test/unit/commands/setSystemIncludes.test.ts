@@ -15,6 +15,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Logger } from '@core/logger';
 import type { Config } from '@core/config';
@@ -73,9 +74,16 @@ const PROJECT = {
   engineVersion: '5.4.0',
 };
 
+// 源码用 node:path 的 dirname/join 从 msvcRoot / sdkRoot 派生父目录与选中的版本目录
+// （Windows 上即 win32 语义）。fixture 必须用同一套 path 语义构造，否则在非 Windows
+// 开发机 / CI 上断言到的是测试自身写错的路径，而不是产品行为。
+const IS_WIN = process.platform === 'win32';
+const MSVC_PARENT = IS_WIN ? 'C:\\VS\\MSVC' : '/opt/VS/MSVC';
+const SDK_PARENT = IS_WIN ? 'C:\\Kits\\10\\Include' : '/opt/Kits/10/Include';
+
 const DETECTED = {
-  msvcRoot: 'C:\\VS\\MSVC\\14.38.33130',
-  sdkRoot: 'C:\\Kits\\10\\Include\\10.0.22621.0',
+  msvcRoot: path.join(MSVC_PARENT, '14.38.33130'),
+  sdkRoot: path.join(SDK_PARENT, '10.0.22621.0'),
   fmsCompatibilityVersion: '19.38.33130',
 };
 
@@ -159,7 +167,8 @@ async function invoke(opts: {
   config: Config;
   logger: Logger;
   detection: DetectionHandles;
-  workspace?: WorkspaceState;
+  // [Phase 6 批次5] workspace 改为必填；本文件所有用例均显式传入
+  workspace: WorkspaceState;
   clangdOps?: ClangdOps;
   silent?: boolean;
 }): Promise<Envelope> {
@@ -221,14 +230,8 @@ describe('executeSetSystemIncludes(envelope 对齐)', () => {
       'system-include-windows',
     ]);
     // [D5] MSVC / SDK 路径持久化 —— 统一入口靠它们重建 system-include-windows
-    expect(updateMock).toHaveBeenCalledWith(
-      'clangd.msvcRoot',
-      'C:\\VS\\MSVC\\14.38.33130',
-    );
-    expect(updateMock).toHaveBeenCalledWith(
-      'clangd.sdkRoot',
-      'C:\\Kits\\10\\Include\\10.0.22621.0',
-    );
+    expect(updateMock).toHaveBeenCalledWith('clangd.msvcRoot', DETECTED.msvcRoot);
+    expect(updateMock).toHaveBeenCalledWith('clangd.sdkRoot', DETECTED.sdkRoot);
     expect(updateMock).toHaveBeenCalledWith(
       'clangd.fmsCompatibilityVersion',
       '19.38.33130',
@@ -420,7 +423,7 @@ describe('executeSetSystemIncludes(envelope 对齐)', () => {
     expect(updateMock).toHaveBeenCalledWith('clangd.fmsCompatibilityVersion', '19.36.32532');
     expect(updateMock).toHaveBeenCalledWith(
       'clangd.msvcRoot',
-      'C:\\VS\\MSVC\\14.36.32532',
+      path.join(MSVC_PARENT, '14.36.32532'),
     );
   });
 

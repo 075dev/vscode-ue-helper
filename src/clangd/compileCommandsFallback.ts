@@ -22,14 +22,10 @@ import * as fs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import * as path from 'node:path';
 import { type Logger, sharedLogger } from '@core/logger';
-import type { WorkspaceState } from '@core/workspace';
 import { getUeClangdCompatPath, getUeClangdCompatContent } from './ueClangdCompat';
 import { collectIntermediateUhtDirs } from './intermediateUhtCollector';
 // [D14] DB 写盘原语（temp + rename 原子替换 + 紧凑序列化）—— 与主 DB 路径同一套
 import { writeCompileCommandsAtomic } from './compileCommands/dbFile';
-
-/** fallback DB 写入位置（与 linkToWorkspaceRoot 目标一致：.vscode/vscodeuehelper/） */
-const FALLBACK_CC_DIR_REL = path.join('.vscode', 'vscodeuehelper');
 
 /** compile_commands.json 文件名 */
 const CC_FILENAME = 'compile_commands.json';
@@ -81,8 +77,18 @@ export interface FallbackOptions {
   project: string;
   /** engine root 绝对路径 */
   engineRoot: string;
+  /**
+   * 项目根（`.uproject` 所在目录）。
+   *
+   * [Phase 6 批次2 收敛] 由调用方 `generateCompileCommands` 解析后显式传入，
+   * 本模块不再自己 `workspace?.projectDir ?? path.dirname(project)` 二次推导；
+   * 这样「路径根」只有一个决策点，也不会出现 `.uproject` 位于子目录时
+   * `path.dirname` 与 WorkspaceState 各算一套的情况。
+   */
+  projectDir: string;
+  /** helper 目录（`<projectDir>/.vscode/vscodeuehelper`），同样由调用方解析后传入 */
+  helperDir: string;
   logger?: Logger;
-  workspace?: WorkspaceState;
   /** UBT buildType（默认 Development） */
   buildType?: string;
 }
@@ -409,11 +415,12 @@ async function scanReflectedHeadersForEntries(projectDir: string): Promise<strin
 async function writeStubGeneratedHeaders(
   projectDir: string,
   log: Logger,
+  helperDir: string,
 ): Promise<{ count: number; stubDir: string }> {
   // 优先从 .uhtmanifest 取 OutputDirectory 作为 stub 写入根目录 + -I 候选；
   // 无匹配时回退到项目内自建目录 fallback-generated（绝不污染 Intermediate）。
   const manifestOutputs = await extractUhtManifestOutputDirs(projectDir);
-  const fallbackDir = path.join(projectDir, FALLBACK_CC_DIR_REL, 'fallback-generated');
+  const fallbackDir = path.join(helperDir, 'fallback-generated');
 
   // 收集项目 Source + Plugins/*/Source 下的所有 .h
   const headerFiles: string[] = [];
@@ -530,7 +537,10 @@ export async function generateFallbackCompileCommands(
   opts: FallbackOptions,
 ): Promise<FallbackResult | undefined> {
   const log = opts.logger ?? sharedLogger;
-  const projectDir = opts.workspace?.projectDir ?? path.dirname(opts.project);
+  // [Phase 6 批次2 收敛] 路径根与 helper 目录由调用方解析后传入（必填），
+  // 本模块不再回退推导，避免与 SSoT 出现两套 projectDir。
+  const projectDir = opts.projectDir;
+  const helperDir = opts.helperDir;
 
   log.warn(`[fallback] generating FALLBACK compile_commands.json (UBT failed) for ${projectDir}`);
 
@@ -578,7 +588,7 @@ export async function generateFallbackCompileCommands(
   // 1g. 为含 UE 反射宏的 .h 写 stub .generated.h（fallback 路径下 UHT 失败时 X.generated.h 不存在，
   //      #include "X.generated.h" 找不到会报 unknown_typename；写一份空 stub 让 include 至少能解析，
   //      真正的宏展开由 ueClangdCompat.h 在编译期兜底）
-  const stubResult = await writeStubGeneratedHeaders(projectDir, log);
+  const stubResult = await writeStubGeneratedHeaders(projectDir, log, helperDir);
   if (stubResult.count > 0) {
     log.warn(`[fallback] wrote ${stubResult.count} stub .generated.h under ${stubResult.stubDir}`);
     includeCandidates.add(stubResult.stubDir);
@@ -663,7 +673,9 @@ export async function generateFallbackCompileCommands(
   //
   // 写入目标就是 clangd 的 CompilationDatabase 实际位置（helper 目录），
   // fallback 的语义正是「让 clangd 读到这份降级 DB」，因此**不解析符号链接**。
-  const ccDir = path.join(projectDir, FALLBACK_CC_DIR_REL);
+  // [Phase 6 批次2 收敛] 目标 = helperDir + 文件名，不再写
+  // `workspace?.compileCommandsPath ?? path.join(...)` 双分支。
+  const ccDir = helperDir;
   await fs.mkdir(ccDir, { recursive: true });
   const ccPath = path.join(ccDir, CC_FILENAME);
   try {

@@ -119,7 +119,7 @@ describe('fillMissingCompileCommands (插件源码补齐)', () => {
   /* ================================================================ */
 
   it('头文件不被扫描或添加到 compile_commands.json', async () => {
-    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.projectPath);
+    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.tmpDir);
 
     // 不应为头文件添加条目
     const r = result as { added: string[] };
@@ -139,7 +139,7 @@ describe('fillMissingCompileCommands (插件源码补齐)', () => {
   /* ================================================================ */
 
   it('roots 包含 project Source 和 plugin Source', async () => {
-    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.projectPath);
+    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.tmpDir);
 
     const r = result as { roots: string[] };
     const normalizedRoots = r.roots.map((p) => path.resolve(p));
@@ -197,7 +197,7 @@ describe('fillMissingCompileCommands (插件源码补齐)', () => {
     ];
     await fs.writeFile(jsonPath, JSON.stringify(entries, null, 2), 'utf-8');
 
-    await fillMissingCompileCommands(jsonPath, fixture.projectPath);
+    await fillMissingCompileCommands(jsonPath, fixture.tmpDir);
 
     // 读取写回的文件
     const content = await fs.readFile(jsonPath, 'utf-8');
@@ -221,7 +221,7 @@ describe('fillMissingCompileCommands (插件源码补齐)', () => {
   /* ================================================================ */
 
   it('插件 header 不被添加为独立编译条目', async () => {
-    await fillMissingCompileCommands(fixture.jsonPath, fixture.projectPath);
+    await fillMissingCompileCommands(fixture.jsonPath, fixture.tmpDir);
 
     const content = await fs.readFile(fixture.jsonPath, 'utf-8');
     const entries = JSON.parse(content) as { file: string; arguments?: string[] }[];
@@ -258,7 +258,7 @@ describe('fillMissingCompileCommands (插件源码补齐)', () => {
       'utf-8',
     );
 
-    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.projectPath);
+    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.tmpDir);
 
     const r = result as { skippedReason?: string };
     expect(r.skippedReason).toBeDefined();
@@ -271,14 +271,14 @@ describe('fillMissingCompileCommands (插件源码补齐)', () => {
 
   it('无效 JSON 跳过不报错', async () => {
     await fs.writeFile(fixture.jsonPath, 'not json', 'utf-8');
-    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.projectPath);
+    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.tmpDir);
     // 应返回 undefined（void）或 skippedReason
     expect(result).toBeUndefined();
   });
 
   it('空 JSON 数组跳过不报错', async () => {
     await fs.writeFile(fixture.jsonPath, '[]', 'utf-8');
-    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.projectPath);
+    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.tmpDir);
     expect(result).toBeUndefined();
   });
 
@@ -289,7 +289,7 @@ describe('fillMissingCompileCommands (插件源码补齐)', () => {
   it('不存在的 Source 目录不报错', async () => {
     // 删除 Source 目录（Plugins 目录仍在，所以 scanned 来自插件源）
     await fs.rm(path.join(fixture.tmpDir, 'Source'), { recursive: true, force: true });
-    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.projectPath);
+    const result = await fillMissingCompileCommands(fixture.jsonPath, fixture.tmpDir);
     // 不应抛出，应正常返回
     expect(result).toBeDefined();
     const r = result as { scanned: number; added: string[] };

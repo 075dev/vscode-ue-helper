@@ -3,8 +3,8 @@
 VSCodeUEHelper 的开发者 onboarding 文档。新人按本文档可独立走通"git clone → npm i → F5 → 跑测试 → 写新命令 → 提 PR"全流程。
 
 > **治理文档**:本仓库的最高优先级治理文件是
-> [`.specify/memory/constitution.md`](.specify/memory/constitution.md)(Windows-only 支持边界、
-> WorkspaceState/ClangdOps 边界、双语 UX、验证门禁、依赖最小化)。本文档若与宪法冲突,以宪法为准。
+> [`.qiling/planning/context/constitution.md`](.qiling/planning/context/constitution.md)(平台/依赖红线 C5、
+> 用户可见文案 i18n C6、新能力配单测 C7、错误出口统一 C8)。本文档若与宪法冲突,以宪法为准。
 
 ## 1. 环境准备
 
@@ -16,7 +16,7 @@ VSCodeUEHelper 的开发者 onboarding 文档。新人按本文档可独立走�
 | Unreal Engine | 5.2+                           | 验证用;本机安装路径示例 `D:\Program Files\UE_5.8\`              |
 | MSVC 工具链   | Visual Studio 2022 Build Tools | UBT 构建必需,clangd 系统头发现依赖                              |
 
-**为什么仅 Windows**:仓库专注于 Rider-on-Windows 的 UE5 C++ 体验对标(冷启动 + 内存),跨平台支持是显式 out-of-scope(见 `.planning/PROJECT.md` §Constraints)。Mac/Linux 用户请用 Rider 或 VSCode + 原始 clangd。
+**为什么仅 Windows**:仓库专注于 Rider-on-Windows 的 UE5 C++ 体验对标(冷启动 + 内存),跨平台支持是显式 out-of-scope(见宪法 C5 技术栈红线:平台 win32)。Mac/Linux 用户请用 Rider 或 VSCode + 原始 clangd。
 
 ## 2. 依赖安装
 
@@ -26,7 +26,7 @@ npm install
 
 `package.json#dependencies` 当前 4 个 runtime deps:
 
-- `@modelcontextprotocol/sdk` —— MCP 服务器(仅 Cursor/Claude Code 启动时激活,见 `src/mcp/AGENTS.md`)
+- `@modelcontextprotocol/sdk` —— MCP 服务器(由 VS Code 的 `McpServerDefinitionProvider` 拉起,`useMCP` 控制,见 `src/mcp/AGENTS.md`)
 - `chokidar` —— 增量文件监听(被 proxy + fileWatcher 复用)
 - `json5` —— `.uproject` 解析(Epic 用 trailing commas,标准 JSON 不支持)
 - `yaml` —— `.clangd` 配置文件渲染
@@ -36,12 +36,12 @@ npm install
 ## 3. 常用命令
 
 ```bash
-npm run build         # clean + esbuild → out/extension.js + out/clangdProxy.js + launcher 脚本
+npm run build         # clean + esbuild → out/extension.js + out/clangdProxy.js + out/mcpServer.js + launcher 脚本
 npm run watch         # esbuild 监听模式(开发主推)
 npm run typecheck     # tsc --noEmit (必须 0 错误)
 npm run lint          # ESLint src + test
 npm run format:check  # Prettier 格式检查
-npm run test:unit     # Vitest (入口 test/unit/**/*.test.ts, v8 覆盖率 80/80/75/80)
+npm run test:unit     # Vitest (入口 test/unit/**/*.test.ts, v8 覆盖率阈值 75/70/70/75)
 npm run package       # vsce package → .vsix
 ```
 
@@ -51,12 +51,13 @@ npm run package       # vsce package → .vsix
 
 ## 4. 代码风格硬约束(摘 AGENTS.md)
 
-详细见 `AGENTS.md` §风格与约定。速览:
+详细见 `src/AGENTS.md`(模块索引 / 路径别名 / 激活顺序)。速览:
 
 - **TypeScript strict 全开**:`strict` + `noUncheckedIndexedAccess` + `noUnusedLocals/Parameters` + `noImplicitReturns` + `noFallthroughCasesInSwitch`
 - **ESLint 强制**:`@typescript-eslint/no-floating-promises` / `no-misused-promises` / `await-thenable` 全 `error`
-- **路径别名**(9 个, 必用, 禁止相对导入):
-  - `@core` `@detection` `@build` `@clangd` `@commands` `@ui` `@mcp` `@i18n` `@parsers`
+- **路径别名**(与 `tsconfig.json` / `esbuild.config.mjs` / `vitest.config.ts` 同步):
+  - `@` `@core` `@detection` `@build` `@clangd` `@commands` `@ui` `@mcp` `@i18n`
+  - **没有** `@parsers` / `@rules` 别名：`src/build/buildRunner.ts` 用相对路径 `../parsers/*` 导入；ESLint 只拦 `@clangd/clangdConfig`，不拦相对导入
 - **i18n 双语**:所有用户可见字符串走 `t('key', params)`,`src/i18n/locales/{en,zh}.json` 同步更新
 - **日志前缀**:每个 `logger.info/warn/error` 首参数形如 `'[<moduleName>] <msg>'`(见 `src/core/logger.ts` 文档约定)
 - **资源清理**:所有 VS Code 资源(StatusBar / Command / Watcher) push 到 `context.subscriptions`
@@ -94,7 +95,7 @@ Scope(可选): `build` / `clangd` / `commands` / `core` / `detection` / `mcp` / 
 - `chore(assets): 替换占位 icon.png 为合规 128×128`
 - `docs(agents): 校准仓库陷阱 #1/#2/#7/#10 与 2026-07-23 实测`
 
-仓库已有先例:`deb7ac7 chore(assets): 替换占位 icon.png ...` / `eb04492 docs: ...`。详见 `AGENTS.md` §Commit message 规范。
+仓库已有先例:`deb7ac7 chore(assets): 替换占位 icon.png ...` / `eb04492 docs: ...`。
 
 ## 6. PR 流程
 
@@ -104,8 +105,8 @@ Scope(可选): `build` / `clangd` / `commands` / `core` / `detection` / `mcp` / 
    ```bash
    npm run typecheck && npm run lint && npm run test:unit
    ```
-   全绿才能提 PR
-4. **提 PR**, 填 `.github/PULL_REQUEST_TEMPLATE.md` 字段(Phase / 影响模块 / 测试步骤 / Screenshots / Breaking Changes / Checklist)
+   全绿才能提 PR。push / PR 时 CI 也会自动跑同样三条(`.github/workflows/ci.yml`,`ubuntu-latest` + Node 20)
+4. **提 PR**, 描述里写清 Phase / 影响模块 / 测试步骤 / Screenshots / Breaking Changes / Checklist(PR 模板尚未入库,直接写在描述里)
 5. **reviewer 检查 + squash merge**
 
 ## 7. Code Review Checklist
@@ -116,11 +117,11 @@ reviewer 验收 PR 时逐项勾选:
 - [ ] 不动 ESLint bypass 规则(无新 `eslint-disable` 除非带 justified 注释)
 - [ ] i18n 双语同步(改文案同步 en + zh)
 - [ ] 资源清理入 `context.subscriptions`(StatusBar / Command / Watcher 都不漏)
-- [ ] 公共 API 导出用 `@core/xxx` / `@clangd/xxx` 等路径别名,不写相对路径
+- [ ] 公共 API 导出优先用 `@core/xxx` / `@clangd/xxx` 等路径别名(没有别名的 `parsers/` / `rules/` 用相对路径)
 - [ ] 中文 JSDoc 覆盖 export 函数(D-07 硬约束)
 - [ ] 跑 `npm run test:unit` 全绿,新增功能有对应单测
-- [ ] 改 AGENTS.md 仓库陷阱条目时,末尾追加 `*(T-NN 闭环 YYYY-MM-DD: ...)*` 风格注释(per Phase 1 反漂移约定)
-- [ ] 新 runtime 依赖有具体用途、tradeoff 与显式 review 决策（宪法 §V）
+- [ ] 改 `src/**/AGENTS.md` 时保持描述与代码/配置一致(路径、别名、构建产物、门禁阈值)
+- [ ] 新 runtime 依赖有具体用途、tradeoff 与显式 review 决策（宪法 C5）
 
 ## 8. 提交前自检
 
@@ -130,11 +131,11 @@ git diff --stat
 
 # 2. 硬约束三连
 npm run typecheck  # 期望 0 errors
-npm run lint       # 期望 0 errors, 0 warnings
+npm run lint       # 期望 0 errors(当前仍余 55 条既有 consistent-type-imports warning,CI 只卡 error)
 npm run test:unit  # 期望 Test Files all passed
 
 # 3. 如果改了 package.json
-npm run build  # 验证 esbuild 双 bundle 仍成功
+npm run build  # 验证 esbuild 三个 bundle 仍成功(extension / clangdProxy / mcpServer)
 
 # 4. 如果改了 src/clangd/ 或 src/build/
 # 跑 1 次真实 UE5 项目的手动 smoke test (F5 启动 + Ctrl+Shift+B 构建)
@@ -142,15 +143,18 @@ npm run build  # 验证 esbuild 双 bundle 仍成功
 
 ## 9. 调试 / 发布流程
 
-- **调试**:见 `docs/DEBUG.md`(F5 启动 EDH、attach 到 clangd proxy 子进程、日志位置、常见问题排查)
-- **发布**:见 `docs/RELEASE.md`(version bump、CHANGELOG 更新、vsce package 验证、Marketplace 提交、rollback 流程)
+- **调试**:见 [`doc/04-developer-guide.md`](doc/04-developer-guide.md) §5「调试扩展」(F5 启动 EDH、attach 到 clangd proxy 子进程)与 §10「调试 clangd 索引问题」;测试断点见 §4「调试某个测试」;日志在 Output 面板的 `VSCodeUEHelper` channel。原 `docs/DEBUG.md` 从未建立,请勿再引用。
+- **发布**:见 [`doc/04-developer-guide.md`](doc/04-developer-guide.md) §11「打包发布」(version bump + `CHANGELOG.md`、门禁三连、`npm run package` / `npm run publish`)。Marketplace 提交流程与 rollback 流程**尚未建立**(原 `docs/RELEASE.md` 引用已失效)。
 
 ## 10. 架构决策背景
 
-关键决策的来龙去脉见 `docs/adr/`:
+关键决策的来龙去脉见 [`.qiling/planning/context/constitution.md`](.qiling/planning/context/constitution.md)(治理原则 C1–C8)与 [`.qiling/planning/context/decisions.md`](.qiling/planning/context/decisions.md)(决策账本 D1–D10,含 WorkspaceState 单一真相源、envelope 契约、构建快照等):
 
-- `0001-phase-8-ssot.md` —— WorkspaceState 单一真相源
-- `0002-phase-9-clangdops.md` —— ClangdOps 统一 .clangd 写入
-- `0003-live-coding-throttle.md` —— Live Coding 5s 节流
+- 契约化范围 / 命令建模 / 构建同步语义 → decisions.md `D1`–`D3`
+- MCP dispatch 的 fire-and-forget 语义 → decisions.md `D4`
+- 错误出口 / envelope 契约 → decisions.md `D5`
+- 构建快照与早退收口（`buildId` / `reason`）→ decisions.md `D10`
+- WorkspaceState 单一真相源 → [`doc/01-architecture.md`](doc/01-architecture.md)（决策账本未单列）
+- Live Coding 与构建互斥（构建锁 + 5s 节流）→ `src/build/lock.ts`、`src/clangd/AGENTS.md`（决策账本未单列）
 
-Phase 3-6 设计背景见 `docs/design/`。
+设计背景按功能域分章见 [`.qiling/docs/chapters/`](.qiling/docs/chapters/)(chapter-01 … chapter-06)。原 `docs/adr/` 与 `docs/design/` 目录从未建立,其中 `0001-phase-8-ssot.md` / `0002-phase-9-clangdops.md` / `0003-live-coding-throttle.md` 均不存在,请勿再引用。

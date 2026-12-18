@@ -85,12 +85,17 @@ events: 0
 
 ### 3.2 归属文件
 
-- `.mcp.json`
 - `src/mcp/AGENTS.md`
 - `src/mcp/index.ts`
-- `src/mcp/lifecycle.ts`
-- `src/mcp/server.ts`
+- `src/mcp/provider.ts`
+- `src/mcp/stdioServer.ts`
+- `src/mcp/bridge.ts`（管道生命周期 + 请求派发；第 7 步拆分后的入口）
+- `src/mcp/bridgeProtocol.ts`（协议常量、请求形状/字段校验、token 比对）
+- `src/mcp/bridgeFraming.ts`（按行分帧 + 消息体积上限）
+- `src/mcp/bridgeResponse.ts`（成功/失败回写帧序列化）
+- `src/mcp/bridgeClient.ts`
 - `src/mcp/tools.ts`
+- `src/core/runtime-detect.ts`(宿主检测 `detectHost()`,原 `src/mcp/lifecycle.ts` 已不存在)
 
 ## 四、配置与限制
 
@@ -98,8 +103,7 @@ events: 0
 
 | 扩展名 | 文件数 |
 |--------|--------|
-| .ts | 4 |
-| .json | 1 |
+| .ts | 9 |
 | .md | 1 |
 
 ## 五、故障排查

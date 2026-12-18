@@ -83,7 +83,9 @@ export interface ClearClangdIndexResult {
  */
 export async function executeClearClangdIndex(
   logger: Logger,
-  workspace?: WorkspaceState,
+  // [Phase 6 收敛] 命令层由 activateCommands 注入必填 workspace；
+  // 「未检测到项目」仍由 projectDir 为 null 覆盖（只清全局索引缓存）。
+  workspace: WorkspaceState,
   deps: ClearClangdIndexDeps = {},
 ): Promise<Envelope<ClearClangdIndexResult>> {
   const fs = deps.fs ?? defaultFs;
@@ -91,7 +93,7 @@ export async function executeClearClangdIndex(
 
   let projectDir: string | null = null;
   try {
-    projectDir = workspace?.projectDir ?? null;
+    projectDir = workspace.projectDir;
   } catch {
     // workspace 派生字段缺失属于预期(未检测到项目),全局索引候选仍然可用
     projectDir = null;
