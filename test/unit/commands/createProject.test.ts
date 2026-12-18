@@ -129,16 +129,15 @@ const {
   mockStartCreateRspMatchers,
   mockRunUhtCodegen,
   mockScaffoldFormatTidy,
+  mockBackupSnapshot,
+  mockBackupRestore,
 } = vi.hoisted(() => {
   return {
     mockGenerateCompileCommands: vi.fn<[], Promise<string>>(),
     mockLinkToWorkspaceRoot: vi.fn<[], Promise<string>>(),
     mockFillMissing: vi.fn<[], Promise<undefined>>(),
     mockCreateCompletionFiles: vi.fn<[], Promise<readonly unknown[]>>(),
-    mockAddCompletionHelper: vi.fn<
-      [projectPath: string, ccJsonPath?: string],
-      Promise<boolean>
-    >(),
+    mockAddCompletionHelper: vi.fn<[projectPath: string, ccJsonPath?: string], Promise<boolean>>(),
     mockStartModifyRsp: vi.fn<[], Promise<{ replaced: number; unchanged: number }>>(),
     mockStartCreateRspMatchers: vi.fn<[], Promise<readonly unknown[]>>(),
     mockRunUhtCodegen: vi.fn<
@@ -146,6 +145,9 @@ const {
       Promise<{ ran: boolean; exitCode: number | null; generatedHeaderCount: number }>
     >(),
     mockScaffoldFormatTidy: vi.fn<[], Promise<unknown>>(),
+    // [WorkspaceBackup 接入] snapshot / restore 的顺序与容错断言
+    mockBackupSnapshot: vi.fn<[], Promise<void>>(),
+    mockBackupRestore: vi.fn<[], Promise<void>>(),
   };
 });
 
@@ -160,6 +162,15 @@ vi.mock('@clangd', () => ({
   startCreateRspMatchers: () => mockStartCreateRspMatchers(),
   runUhtCodegen: () => mockRunUhtCodegen(),
   scaffoldClangFormatAndTidy: () => mockScaffoldFormatTidy(),
+  // [WorkspaceBackup 接入] 生成路径的 .code-workspace 保护
+  WorkspaceBackup: class {
+    snapshot(): Promise<void> {
+      return mockBackupSnapshot();
+    }
+    restore(): Promise<void> {
+      return mockBackupRestore();
+    }
+  },
 }));
 
 const mockPickProject = vi.fn<[], Promise<{ path: string; name: string } | undefined>>();
@@ -282,9 +293,7 @@ describe('executeCreateProject fallback 路径短路 linkToWorkspaceRoot', () =>
     // ---- 跑 executeCreateProject,期望返回 ok envelope ----
     await expect(
       executeCreateProject(config, logger, detection, makeWorkspaceMock(), clangdOps),
-    ).resolves.toMatchObject(
-      { ok: true },
-    );
+    ).resolves.toMatchObject({ ok: true });
 
     // ---- 断言 1: generateCompileCommands 被调 ----
     expect(mockGenerateCompileCommands).toHaveBeenCalledOnce();
@@ -382,9 +391,7 @@ describe('executeCreateProject fallback 路径短路 linkToWorkspaceRoot', () =>
 
     await expect(
       executeCreateProject(config, logger, detection, makeWorkspaceMock(), clangdOps),
-    ).resolves.toMatchObject(
-      { ok: true },
-    );
+    ).resolves.toMatchObject({ ok: true });
 
     // linkToWorkspaceRoot 在 UBT 主路径必须被调(对照 case 1 验证 fallback 短路语义)
     expect(mockLinkToWorkspaceRoot).toHaveBeenCalledOnce();
@@ -394,6 +401,150 @@ describe('executeCreateProject fallback 路径短路 linkToWorkspaceRoot', () =>
     // symlink 失败回退成独立副本（Windows 默认状态）时两者是各写各的文件，
     // 写 jsonPath 会让 completionHelper 条目对 clangd 静默不可见。
     expect(mockAddCompletionHelper).toHaveBeenCalledWith(projectPath, linkedPath);
+  });
+});
+
+/* ================================================================ */
+/*  [WorkspaceBackup 接入] createProject 直接调下层生成函数            */
+/*  —— UBT GenerateClangDatabase 会重写 .code-workspace，必须与        */
+/*     executeGenerateCompileCommands 一样快照/恢复（各自只备份一次）    */
+/* ================================================================ */
+
+describe('executeCreateProject workspace 备份', () => {
+  const projectPath = path.join('C:\\fake', 'MyProj', 'MyProj.uproject');
+  const projectDir = path.dirname(projectPath);
+
+  function makeConfig(autoBackupWorkspace: boolean): Parameters<typeof executeCreateProject>[0] {
+    return { configuration: 'Development', autoBackupWorkspace } as unknown as Parameters<
+      typeof executeCreateProject
+    >[0];
+  }
+
+  function makeDetection(): Parameters<typeof executeCreateProject>[2] {
+    const project = {
+      path: projectPath,
+      name: 'MyProj',
+      directory: projectDir,
+      modules: [],
+      enginePath: 'C:\\UE_5.4',
+      engineVersion: '5.4.0',
+    };
+    return {
+      scanner: { scan: vi.fn(() => Promise.resolve([project])) },
+      discovery: { discover: vi.fn(() => Promise.resolve([])) },
+      workspaceContext: {
+        getSelectedProject: vi.fn(() => projectPath),
+        getSelectedEngine: vi.fn(() => 'C:\\UE_5.4'),
+        setProject: vi.fn(() => Promise.resolve(undefined)),
+        setEngine: vi.fn(() => Promise.resolve(undefined)),
+      },
+      ready: Promise.resolve({
+        projects: [project],
+        engines: [{ path: 'C:\\UE_5.4', version: '5.4.0', isLauncherInstall: false }],
+        workspaceFile: null,
+        workspaceRoot: projectDir,
+        workspaceFolders: [],
+        projectFolder: { name: 'MyProj', path: '.', role: 'project', absPath: projectDir },
+        engineFolder: null,
+      }),
+    } as unknown as Parameters<typeof executeCreateProject>[2];
+  }
+
+  function makeClangdOps(): Parameters<typeof executeCreateProject>[4] {
+    return {
+      writeFull: vi.fn(() => Promise.resolve({ path: path.join(projectDir, '.clangd') })),
+    } as unknown as Parameters<typeof executeCreateProject>[4];
+  }
+
+  function primeDownstreamMocks(): void {
+    mockLinkToWorkspaceRoot.mockResolvedValue(
+      path.join(projectDir, '.vscode', 'vscodeuehelper', 'compile_commands.json'),
+    );
+    mockFillMissing.mockResolvedValue(undefined);
+    mockCreateCompletionFiles.mockResolvedValue([]);
+    mockAddCompletionHelper.mockResolvedValue(false);
+    mockStartModifyRsp.mockResolvedValue({ replaced: 0, unchanged: 0 });
+    mockStartCreateRspMatchers.mockResolvedValue([]);
+    mockRunUhtCodegen.mockResolvedValue({ ran: false, exitCode: null, generatedHeaderCount: 0 });
+    mockScaffoldFormatTidy.mockResolvedValue({
+      clangFormat: { path: 'C:/fake/.clang-format', created: false, skippedReason: 'disabled' },
+      clangTidy: { path: 'C:/fake/.clang-tidy', created: false, skippedReason: 'disabled' },
+    });
+  }
+
+  beforeEach(() => {
+    initI18n();
+    vi.clearAllMocks();
+    (vscode.window.withProgress as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_opts: unknown, task: (progress: unknown) => Promise<unknown>) =>
+        await task({ report: vi.fn() }),
+    );
+    (vscode.window.showInformationMessage as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(
+      undefined,
+    );
+    mockBackupSnapshot.mockResolvedValue(undefined);
+    mockBackupRestore.mockResolvedValue(undefined);
+  });
+
+  it('autoBackupWorkspace=true → snapshot → generate → restore，且只备份一次', async () => {
+    const order: string[] = [];
+    mockBackupSnapshot.mockImplementation(() => {
+      order.push('snapshot');
+      return Promise.resolve();
+    });
+    mockBackupRestore.mockImplementation(() => {
+      order.push('restore');
+      return Promise.resolve();
+    });
+    mockGenerateCompileCommands.mockImplementation(() => {
+      order.push('generate');
+      return Promise.resolve(path.join(projectDir, 'compile_commands.json'));
+    });
+    primeDownstreamMocks();
+
+    await executeCreateProject(
+      makeConfig(true),
+      new Logger('test'),
+      makeDetection(),
+      makeWorkspaceMock(),
+      makeClangdOps(),
+    );
+
+    expect(order).toEqual(['snapshot', 'generate', 'restore']);
+    expect(mockBackupSnapshot).toHaveBeenCalledTimes(1);
+    expect(mockBackupRestore).toHaveBeenCalledTimes(1);
+  });
+
+  it('生成抛错时仍 restore', async () => {
+    mockGenerateCompileCommands.mockRejectedValue(new Error('UBT exploded'));
+    primeDownstreamMocks();
+
+    await executeCreateProject(
+      makeConfig(true),
+      new Logger('test'),
+      makeDetection(),
+      makeWorkspaceMock(),
+      makeClangdOps(),
+    );
+
+    expect(mockBackupSnapshot).toHaveBeenCalledTimes(1);
+    expect(mockBackupRestore).toHaveBeenCalledTimes(1);
+  });
+
+  it('autoBackupWorkspace=false → 不创建备份', async () => {
+    mockGenerateCompileCommands.mockResolvedValue(path.join(projectDir, 'compile_commands.json'));
+    primeDownstreamMocks();
+
+    await executeCreateProject(
+      makeConfig(false),
+      new Logger('test'),
+      makeDetection(),
+      makeWorkspaceMock(),
+      makeClangdOps(),
+    );
+
+    expect(mockBackupSnapshot).not.toHaveBeenCalled();
+    expect(mockBackupRestore).not.toHaveBeenCalled();
   });
 });
 
