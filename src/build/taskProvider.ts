@@ -68,6 +68,38 @@ const TASK_KINDS: Record<TaskMode, { detail: string; group?: vscode.TaskGroup }>
   clean: { detail: 'Clean UE project intermediates' },
 };
 
+/**
+ * `tasks.json` 里 `definition` 可覆盖的构建参数。
+ *
+ * [engine-link 的 taskDefinitions + resolveTask 做法] `package.json#contributes.taskDefinitions`
+ * 声明了 `taskKind` / `configuration` / `target` / `platform`，用户可以在 tasks.json 里对单个
+ * 任务覆写其中任意一项；未提供的项沿用 `vscodeUEHelper.*` 当前配置。
+ */
+export interface TaskDefinitionOverrides {
+  readonly configuration?: string;
+  readonly target?: string;
+  readonly platform?: string;
+}
+
+/** 从 task definition 读取字符串覆盖项：非字符串或空白视为未提供 */
+function readDefinitionOverrides(
+  definition: vscode.TaskDefinition | undefined,
+): TaskDefinitionOverrides {
+  const read = (key: keyof TaskDefinitionOverrides): string | undefined => {
+    const raw: unknown = definition?.[key];
+    if (typeof raw !== 'string') {
+      return undefined;
+    }
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  };
+  return {
+    configuration: read('configuration'),
+    target: read('target'),
+    platform: read('platform'),
+  };
+}
+
 export class UBTTaskProvider implements vscode.TaskProvider {
   constructor(
     /**
@@ -98,7 +130,18 @@ export class UBTTaskProvider implements vscode.TaskProvider {
     // [MAJOR-1 附带修正] 此前这里固定用 'Compile UE project' + TaskGroup.Build,
     // 导致 rebuild / clean 任务在任务列表里被标成"编译"且归错组。
     const kind = TASK_KINDS[mode];
-    return this.makeTask(mode, kind.detail, kind.group) ?? undefined;
+    // [taskDefinitions] definition 里的 configuration / target / platform 覆盖当前配置；
+    // 未提供的项保持既有默认（config.*）。原始 definition 一并带入，保持任务 identity 稳定。
+    const definition = task.definition;
+    return (
+      this.makeTask(
+        mode,
+        kind.detail,
+        kind.group,
+        readDefinitionOverrides(definition),
+        definition,
+      ) ?? undefined
+    );
   }
 
   /** 从 task 的 name / definition 解析出构建模式 */
@@ -117,9 +160,13 @@ export class UBTTaskProvider implements vscode.TaskProvider {
   /**
    * 构造真实 UBT 命令。
    *
+   * @param overrides definition 里的构建参数覆盖项（未提供的项沿用 config.*）
    * @returns null = 工作区未就绪(没检测到项目或引擎)→ 不提供任务
    */
-  private buildUbtCommand(mode: TaskMode): { file: string; args: string[]; cwd: string } | null {
+  private buildUbtCommand(
+    mode: TaskMode,
+    overrides: TaskDefinitionOverrides = {},
+  ): { file: string; args: string[]; cwd: string } | null {
     const projectPath = this.workspace?.projectFile;
     const engineRoot = this.workspace?.engineRoot;
     if (!projectPath || !engineRoot) {
@@ -127,11 +174,16 @@ export class UBTTaskProvider implements vscode.TaskProvider {
     }
 
     const ubtPath = resolveUBTPath(engineRoot);
+    // 覆盖值原样交给 UBT（非法值由 UBT 自己报错，本层不猜配置枚举）；
+    // 类型断言只为对齐 buildUBTCommand 的字面量联合，语义上仍是字符串透传。
+    const configuration = (overrides.configuration ??
+      this.config.configuration) as BuildConfiguration;
+    const platform = (overrides.platform ?? this.config.platform) as BuildPlatform;
     const cmd = buildUBTCommand({
       project: projectPath,
-      target: resolveUBTTarget(projectPath, this.config.target),
-      platform: this.config.platform,
-      configuration: this.config.configuration,
+      target: resolveUBTTarget(projectPath, overrides.target ?? this.config.target),
+      platform,
+      configuration,
       ubtPath,
     });
 
@@ -149,13 +201,18 @@ export class UBTTaskProvider implements vscode.TaskProvider {
     mode: TaskMode,
     detail: string,
     group?: vscode.TaskGroup,
+    overrides: TaskDefinitionOverrides = {},
+    baseDefinition?: vscode.TaskDefinition,
   ): vscode.Task | undefined {
-    const cmd = this.buildUbtCommand(mode);
+    const cmd = this.buildUbtCommand(mode, overrides);
     if (!cmd) {
       return undefined;
     }
 
+    // 带出原始 definition（resolveTask 场景）→ 任务 identity 不因补齐 label 而漂移；
+    // provideTasks 场景 baseDefinition 为空，definition 与改前一致。
     const definition: vscode.TaskDefinition = {
+      ...(baseDefinition ?? {}),
       type: 'ue',
       taskKind: mode,
       label: detail,

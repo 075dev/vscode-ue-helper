@@ -35,6 +35,7 @@ import {
   EC_UNKNOWN_TOOL,
 } from '@core/envelope';
 import { buildUeCapabilityReport } from '@core/ueCapabilities';
+import { resolveClangdVersion, getCachedClangdVersion } from '@clangd/locator/clangdLocator';
 import { executeBuild } from '@commands/build';
 import { executeLaunchEditor } from '@commands/launchEditor';
 import { executeLiveCoding } from '@commands/liveCoding';
@@ -246,9 +247,10 @@ export const MCP_TOOLS: MCPTool[] = [
     name: 'ue_status',
     description:
       'Report the detected Unreal Engine version, the active build configuration/target/platform, ' +
-      'and the UE-version capability matrix (minimum supported version, recommended clangd/LLVM ' +
-      'toolchain, response-file compile commands, UHT generated headers). Call this before ' +
-      'generating compile commands so the toolchain choice matches the engine version.',
+      'the actual clangd toolchain version, and the UE-version capability matrix (minimum supported ' +
+      'version, recommended clangd/LLVM toolchain, response-file compile commands, UHT generated ' +
+      'headers). Call this before generating compile commands so the toolchain choice matches the ' +
+      'engine version.',
     inputSchema: { type: 'object', properties: {} },
     // [MCP annotations] 只读：全部取自进程内已注入的 detection/workspace/config。
     annotations: {
@@ -324,8 +326,29 @@ export const MCP_TOOLS: MCPTool[] = [
             'capabilities',
           ],
         },
+        toolchain: {
+          type: 'object',
+          description:
+            'clangd executable actually used. clangdVersion is null until a probe has succeeded.',
+          properties: {
+            clangdPath: { type: ['string', 'null'] },
+            clangdVersion: {
+              type: ['object', 'null'],
+              description:
+                'null when clangd is not installed or `clangd --version` was unparseable.',
+              properties: {
+                raw: { type: 'string' },
+                major: { type: 'integer' },
+                minor: { type: 'integer' },
+                patch: { type: 'integer' },
+              },
+              required: ['raw', 'major', 'minor', 'patch'],
+            },
+          },
+          required: ['clangdPath', 'clangdVersion'],
+        },
       },
-      required: ['ok', 'project', 'engine', 'build', 'capabilities'],
+      required: ['ok', 'project', 'engine', 'build', 'capabilities', 'toolchain'],
     },
   },
 ];
@@ -577,6 +600,11 @@ export function callToolResult(name: string, args: Record<string, unknown>): Too
       const engine = workspace.engine ?? null;
       const project = workspace.project ?? null;
       const capabilities = buildUeCapabilityReport(engine?.version ?? null);
+      // [clangd 实际版本] callTool 是同步签名 —— 只读 `clangd --version` 的探测缓存；
+      // callToolResultAsync（VS Code 托管的 MCP server 走这条）会先 await 一次探测预热。
+      const cachedVersion = getCachedClangdVersion();
+      const trimmedClangdPath = config.clangdPath?.trim() ?? '';
+      const configuredClangdPath = trimmedClangdPath.length > 0 ? trimmedClangdPath : null;
       return makeResult({
         ok: true,
         project: project ? { name: project.name, path: project.path } : null,
@@ -587,6 +615,11 @@ export function callToolResult(name: string, args: Record<string, unknown>): Too
           platform: config.platform,
         },
         capabilities,
+        toolchain: {
+          // 命中探测缓存时报告「实际使用的那个 clangd」，否则退回显式配置（可能为空 = 自动检测）
+          clangdPath: cachedVersion?.path ?? configuredClangdPath ?? null,
+          clangdVersion: cachedVersion ? { ...cachedVersion.version } : null,
+        },
       });
     }
     default:
@@ -677,6 +710,11 @@ export async function callToolResultAsync(
       return execute(() =>
         executeSetSystemIncludes(config, logger, detection, workspace, clangdOps, true),
       );
+    case 'ue_status':
+      // `callTool` 是同步签名，toolchain.clangdVersion 只能读缓存；这里先 probe 一次
+      // （5s 超时、失败返回 null 不抛）把缓存预热，再走同步构造。
+      await resolveClangdVersion(config.clangdPath, logger);
+      return callToolResult(name, args);
     default:
       return callToolResult(name, args);
   }

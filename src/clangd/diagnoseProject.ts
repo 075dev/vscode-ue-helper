@@ -30,6 +30,7 @@ import {
   checkPreparsePlaceholders,
   checkUeVersionAndCapabilities,
 } from './diagnostics/checks';
+import type { ClangdVersionInfo } from './locator/clangdLocator';
 
 // ---- 重新导出公共 API ----
 export type {
@@ -59,6 +60,11 @@ export async function diagnoseProject(
   workspace: WorkspaceState,
   // [Phase 9 SSoT 收尾] 可选——production 由命令链注入；未注入时回落到 fs 直读（测试兼容）
   clangdOps?: ClangdOps,
+  /**
+   * 实际 clangd 版本（命令层用 `resolveClangdVersion` 探测）。
+   * 未传 / null = 未知 → `clangdVersion` 检查 skip，不产生误报。
+   */
+  clangdVersion?: ClangdVersionInfo | null,
 ): Promise<import('./diagnostics/types').DiagnosticReport> {
   const projectDir = path.dirname(projectPath);
   // [Phase 9 SSoT] .clangd 路径优先 WorkspaceState.clangdConfigPath（单一真相源）
@@ -67,7 +73,7 @@ export async function diagnoseProject(
 
   // [借鉴 unreal-engine-mcp 的 ue_status / 版本兼容表] UE 版本 × 能力矩阵检查。
   // 放在最前面：即使 .clangd 缺失导致提前返回，版本能力结论也要出现在报告里。
-  checks.push(...checkUeVersionAndCapabilities(workspace.engineVersion));
+  checks.push(...checkUeVersionAndCapabilities(workspace.engineVersion, clangdVersion));
 
   // [Phase 9 SSoT 收尾] 优先 ClangdOps.readText()（单一 fs 入口）；未注入时回落到 fs 直读兼容老测试
   const clangdContent = clangdOps

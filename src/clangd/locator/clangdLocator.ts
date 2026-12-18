@@ -208,6 +208,136 @@ export async function locateClangDriverFrom(
   return null;
 }
 
+/**
+ * `clangd --version` 的解析结果。
+ *
+ * `raw` 是匹配到的版本串（`16.0.6`），不是整段输出 —— 调用方拿它做展示/日志，
+ * 数值字段用于与 Epic 锁定的 LLVM 主版本比较。
+ */
+export interface ClangdVersionInfo {
+  readonly raw: string;
+  readonly major: number;
+  readonly minor: number;
+  readonly patch: number;
+}
+
+/** 最近一次成功解析到的 clangd 版本（带来源路径），供同步读取方（MCP `ue_status`）使用。 */
+export interface CachedClangdVersion {
+  readonly path: string;
+  readonly version: ClangdVersionInfo;
+}
+
+/**
+ * 解析 `clangd --version` 输出里的 `clangd version X.Y.Z`。
+ *
+ * 容忍真实世界里的前后缀形态：
+ *   - `Ubuntu clangd version 18.1.3`（发行版前缀）
+ *   - `clangd version 16.0.6 (https://github.com/llvm/llvm-project ...)`（URL 后缀）
+ *   - `Apple clangd version 15.0.0` / `clangd version 19.1.0` 后跟 `InstalledDir:` 行
+ *
+ * 解析不出三段式版本时返回 null —— 调用方按「版本未知」处理，不猜。
+ */
+export function parseClangdVersionOutput(output: string): ClangdVersionInfo | null {
+  const matched = /clangd version (\d+)\.(\d+)\.(\d+)/u.exec(output);
+  if (!matched) {
+    return null;
+  }
+  const major = Number.parseInt(matched[1] ?? '', 10);
+  const minor = Number.parseInt(matched[2] ?? '', 10);
+  const patch = Number.parseInt(matched[3] ?? '', 10);
+  if (!Number.isFinite(major) || !Number.isFinite(minor) || !Number.isFinite(patch)) {
+    return null;
+  }
+  return { raw: `${major}.${minor}.${patch}`, major, minor, patch };
+}
+
+/**
+ * 已探测版本的缓存：key = clangd 路径，value = 探测 promise。
+ *
+ * 缓存 promise（而不是结果）让并发调用共享同一次 spawn；失败/解析不出也缓存，
+ * 避免同一路径反复 spawn（advisory 检查不值得每次诊断都跑一次子进程）。
+ */
+const clangdVersionProbes = new Map<string, Promise<ClangdVersionInfo | null>>();
+let lastCachedClangdVersion: CachedClangdVersion | null = null;
+
+/**
+ * 读取 clangd 实际版本（`clangd --version`，5s 超时）。
+ *
+ * - 按路径缓存：同一条 clangd 只 spawn 一次；
+ * - 子进程失败（超时 / ENOENT）、输出为空、解析失败一律返回 null，**不抛**；
+ * - 供 «诊断» 的 advisory 检查与 MCP `ue_status` 的 toolchain 字段消费。
+ */
+export async function readClangdVersion(
+  clangdExe: string,
+  io?: Partial<ClangdLocatorIo>,
+  logger?: Logger,
+): Promise<ClangdVersionInfo | null> {
+  const key = clangdExe.trim();
+  if (key.length === 0) {
+    return null;
+  }
+  const cached = clangdVersionProbes.get(key);
+  if (cached) {
+    return cached;
+  }
+  const resolvedIo = resolveIo(io);
+  const probe = (async (): Promise<ClangdVersionInfo | null> => {
+    try {
+      const { stdout, stderr } = await resolvedIo.execFile(key, ['--version'], {
+        windowsHide: true,
+        timeout: 5_000,
+      });
+      const output = `${stdout}\n${stderr}`;
+      const parsed = parseClangdVersionOutput(output);
+      if (!parsed) {
+        logger?.warn(
+          `[clangdLocator] \`${key} --version\` did not include a parseable version — output:\n${output}`,
+        );
+        return null;
+      }
+      lastCachedClangdVersion = { path: key, version: parsed };
+      logger?.debug(`[clangdLocator] clangd version ${parsed.raw} (${key})`);
+      return parsed;
+    } catch (err) {
+      logger?.warn(
+        `[clangdLocator] \`${key} --version\` failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  })();
+  clangdVersionProbes.set(key, probe);
+  return probe;
+}
+
+/** 同步读取最近一次成功探测的 clangd 版本；从未探测成功时返回 null。 */
+export function getCachedClangdVersion(): CachedClangdVersion | null {
+  return lastCachedClangdVersion;
+}
+
+/** 清空版本缓存（配置变更 / 测试用）。 */
+export function clearClangdVersionCache(): void {
+  clangdVersionProbes.clear();
+  lastCachedClangdVersion = null;
+}
+
+/**
+ * 定位 clangd 并读取其实际版本（advisory 链路的一站式入口）。
+ *
+ * 找不到 clangd 或解析失败都返回 null —— 调用方据此跳过版本对比，而不是报错。
+ */
+export async function resolveClangdVersion(
+  configuredPath?: string,
+  logger?: Logger,
+  io?: Partial<ClangdLocatorIo>,
+): Promise<ClangdVersionInfo | null> {
+  const located = await findClangdShared({ configuredPath, logger, io });
+  if (!located) {
+    logger?.debug('[clangdLocator] clangd not found — actual version unknown');
+    return null;
+  }
+  return readClangdVersion(located.path, io, logger);
+}
+
 /** `findClangdShared` 的输入。 */
 export interface FindClangdSharedOptions {
   /** 插件 `vscodeUEHelper.clangdPath` 显式配置。 */

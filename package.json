@@ -542,6 +542,37 @@
         }
       }
     },
+    "taskDefinitions": [
+      {
+        "type": "ue",
+        "required": [
+          "taskKind"
+        ],
+        "properties": {
+          "taskKind": {
+            "type": "string",
+            "enum": [
+              "build",
+              "rebuild",
+              "clean"
+            ],
+            "description": "%taskDefinitions.taskKind.desc%"
+          },
+          "configuration": {
+            "type": "string",
+            "description": "%taskDefinitions.configuration.desc%"
+          },
+          "target": {
+            "type": "string",
+            "description": "%taskDefinitions.target.desc%"
+          },
+          "platform": {
+            "type": "string",
+            "description": "%taskDefinitions.platform.desc%"
+          }
+        }
+      }
+    ],
     "problemMatchers": [
       {
         "owner": "ue-helper-msvc",

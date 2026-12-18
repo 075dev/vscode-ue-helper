@@ -13,7 +13,9 @@ import {
   REQUIRED_FORCED_INCLUDE_SUFFIXES,
 } from './types';
 import { stripQuotes, normalizePath, pathExists } from './io';
-import { buildUeCapabilityReport } from '@core/ueCapabilities';
+import { buildUeCapabilityReport, type UeCapabilityReport } from '@core/ueCapabilities';
+// 仅类型引用（编译期擦除）：本目录不 spawn 子进程，实际版本由调用方传入。
+import type { ClangdVersionInfo } from '../locator/clangdLocator';
 
 // ---- 状态计算 ----
 
@@ -153,21 +155,96 @@ export function checkPreparsePlaceholders(addFlags: readonly string[]): Diagnost
 }
 
 /**
+ * 实际 clangd 版本 vs UE 推荐版本 —— **仅提示**（advisory）。
+ *
+ * [参考 boocs/unreal-clangd 的「不同 UE 版本要求不同 LLVM 版本」排障建议]
+ * Epic 为每个 UE 版本锁定不同的 LLVM/clangd；主版本不匹配是「一堆看不懂的假诊断」
+ * 的常见根因。这里只比较**主版本**：同一主版本内的补丁差异不产生噪音。
+ *
+ * 三种结果：
+ * - `pass`：实际主版本与推荐版本一致；
+ * - `warn`：主版本不一致（不 fail、不自动安装 / 不切换 clangd）；
+ * - `skip`：实际版本未知、引擎版本未知、或该 UE 版本没有可靠推荐值（5.5+）—— 不误报。
+ */
+function checkClangdVersionMatch(
+  report: UeCapabilityReport,
+  actual: ClangdVersionInfo | null,
+): DiagnosticCheck {
+  const name = 'clangdVersion';
+
+  if (actual === null) {
+    return {
+      name,
+      status: 'skip',
+      severity: 'info',
+      message: '未读取到实际 clangd 版本，跳过版本对比',
+    };
+  }
+
+  if (report.major === null || report.recommendedClangd === null) {
+    return {
+      name,
+      status: 'skip',
+      severity: 'info',
+      message: '该 UE 版本没有可靠的推荐 clangd 版本，跳过对比',
+      detail: `实际 clangd ${actual.raw}`,
+    };
+  }
+
+  const recommendedMajor = Number.parseInt(report.recommendedClangd, 10);
+  if (!Number.isFinite(recommendedMajor)) {
+    return {
+      name,
+      status: 'skip',
+      severity: 'info',
+      message: '推荐 clangd 版本串无法解析出主版本，跳过对比',
+      detail: `实际 clangd ${actual.raw}; 建议 ${report.recommendedClangd}`,
+    };
+  }
+
+  const versionText = `UE ${report.major}.${report.minor}`;
+  if (actual.major === recommendedMajor) {
+    return {
+      name,
+      status: 'pass',
+      severity: 'info',
+      message: `实际 clangd ${actual.raw} 与 ${versionText} 建议的 clangd ${report.recommendedClangd} 主版本一致`,
+    };
+  }
+
+  return {
+    name,
+    status: 'warn',
+    severity: 'warning',
+    message: `实际 clangd ${actual.raw} 与 ${versionText} 建议的 clangd ${report.recommendedClangd} 主版本不一致`,
+    detail:
+      '仅提示，不影响构建：Epic 为每个 UE 版本锁定不同的 LLVM/clangd，' +
+      '主版本不匹配时可能出现大量假诊断。可安装对应 LLVM 版本，' +
+      '或设置 vscodeUEHelper.clangdPath 指向匹配的 clangd。',
+  };
+}
+
+/**
  * UE 版本 + 能力矩阵检查
  *
  * [借鉴 unreal-engine-mcp 的 ue_status / 版本兼容表、boocs/unreal-clangd 的
  *  「不同 UE 版本要求不同 LLVM 版本」说明]
  *
- * 产出两项检查:
+ * 产出三项检查:
  * - `ueVersion`:引擎版本是否满足最低支持要求 + 推荐的 clangd 版本
  * - `ueCapabilities`:该版本下本插件依赖的能力可用情况
+ * - `clangdVersion`:实际 clangd 主版本 vs 推荐版本（advisory，warn / skip）
  *
  * 版本未知时返回 skip(不是 fail)—— 没检测到引擎不等于引擎版本不兼容。
+ *
+ * @param clangdVersion 调用方探测到的实际 clangd 版本；null / 未传 = 未知（skip）
  */
 export function checkUeVersionAndCapabilities(
   engineVersion: string | null | undefined,
+  clangdVersion?: ClangdVersionInfo | null,
 ): readonly DiagnosticCheck[] {
   const report = buildUeCapabilityReport(engineVersion);
+  const clangdCheck = checkClangdVersionMatch(report, clangdVersion ?? null);
 
   if (report.major === null || report.minor === null) {
     return [
@@ -183,6 +260,7 @@ export function checkUeVersionAndCapabilities(
         severity: 'info',
         message: 'UE 引擎版本未知，无法判定能力可用性',
       },
+      clangdCheck,
     ];
   }
 
@@ -225,5 +303,5 @@ export function checkUeVersionAndCapabilities(
           detail: unsupported.map((cap) => `${cap.title} (自 UE ${cap.since} 起支持)`).join('; '),
         };
 
-  return [versionCheck, capabilityCheck];
+  return [versionCheck, capabilityCheck, clangdCheck];
 }

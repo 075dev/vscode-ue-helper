@@ -47,6 +47,24 @@ vi.mock('@commands/showProjectInfo', () => ({
   showProjectInfo: (...args: unknown[]) => mockShowProjectInfo(...args),
 }));
 
+// [clangd 实际版本] `callToolResultAsync('ue_status')` 会先 probe 一次预热缓存 ——
+// 单测里打桩，保持零子进程（真实探测/缓存语义由 locator 自己的测试覆盖）。
+const { mockResolveClangdVersion } = vi.hoisted(() => ({
+  mockResolveClangdVersion: vi.fn<
+    [configuredPath?: string, logger?: Logger],
+    Promise<ClangdVersionInfo | null>
+  >(),
+}));
+
+vi.mock('@clangd/locator/clangdLocator', async (importOriginal) => {
+  const actual: unknown = await importOriginal();
+  return {
+    ...(actual as Record<string, unknown>),
+    resolveClangdVersion: (configuredPath?: string, logger?: Logger) =>
+      mockResolveClangdVersion(configuredPath, logger),
+  };
+});
+
 // ============================================================
 // 测试主体 import (hoist 之后)
 // ============================================================
@@ -62,6 +80,11 @@ import type { Logger } from '@core/logger';
 import type { DetectionHandles } from '@detection';
 import type { WorkspaceState } from '@core/workspace';
 import type { ClangdOps } from '@clangd/clangdOps';
+import {
+  clearClangdVersionCache,
+  readClangdVersion,
+  type ClangdVersionInfo,
+} from '@clangd/locator/clangdLocator';
 
 // ============================================================
 // fake handles —— 任何 callTool 调用都基于这套 inputs
@@ -153,6 +176,8 @@ describe('MCP tools', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetLastBuildSnapshot();
+    clearClangdVersionCache();
+    mockResolveClangdVersion.mockResolvedValue(null);
     const all: readonly MockedExecute[] = [
       mockExecuteBuild,
       mockExecuteLaunchEditor,
@@ -296,6 +321,13 @@ describe('MCP tools', () => {
     const caps = props.capabilities?.properties as Record<string, unknown>;
     expect(Object.keys(caps)).toEqual(
       expect.arrayContaining(['version', 'supported', 'recommendedClangd', 'capabilities']),
+    );
+    // [clangd 实际版本] toolchain.clangdVersion 与返回结构同步
+    const toolchain = props.toolchain?.properties as Record<string, unknown>;
+    expect(toolchain).toHaveProperty('clangdPath');
+    expect(toolchain).toHaveProperty('clangdVersion');
+    expect(MCP_TOOLS.find((t) => t.name === 'ue_status')?.outputSchema?.required).toContain(
+      'toolchain',
     );
   });
 
@@ -786,6 +818,50 @@ describe('MCP tools', () => {
     expect(parsed.capabilities.major).toBeNull();
     expect(parsed.capabilities.supported).toBe(false);
     expect(parsed.capabilities.recommendedClangd).toBeNull();
+  });
+
+  it('ue_status 未探测过 clangd 版本时 toolchain.clangdVersion 为 null（不猜）', () => {
+    setMCPContext({
+      config: fakeConfig,
+      logger: fakeLogger,
+      detection: fakeDetection,
+      workspace: {} as unknown as WorkspaceState,
+    });
+
+    const parsed = JSON.parse(callTool('ue_status', {})) as {
+      toolchain: { clangdPath: string | null; clangdVersion: unknown };
+    };
+
+    // fakeConfig.clangdPath 是空串 → 归一为 null（自动检测）
+    expect(parsed.toolchain).toEqual({ clangdPath: null, clangdVersion: null });
+  });
+
+  it('ue_status 探测成功后 toolchain 报告实际 clangd 路径与版本', async () => {
+    const clangdPath = 'C:/llvm/bin/clangd.exe';
+    await readClangdVersion(clangdPath, {
+      execFile: () => Promise.resolve({ stdout: 'clangd version 16.0.6\n', stderr: '' }),
+    });
+
+    const parsed = JSON.parse(callTool('ue_status', {})) as {
+      toolchain: { clangdPath: string; clangdVersion: { raw: string; major: number } };
+    };
+
+    expect(parsed.toolchain.clangdPath).toBe(clangdPath);
+    expect(parsed.toolchain.clangdVersion).toEqual({
+      raw: '16.0.6',
+      major: 16,
+      minor: 0,
+      patch: 6,
+    });
+  });
+
+  it('callToolResultAsync(ue_status) 先探测 clangd 版本再返回', async () => {
+    mockResolveClangdVersion.mockResolvedValue(null);
+
+    const result = await callToolResultAsync('ue_status', {});
+
+    expect(mockResolveClangdVersion).toHaveBeenCalledWith(fakeConfig.clangdPath, fakeLogger);
+    expect(JSON.parse(result.text)).toMatchObject({ ok: true, toolchain: { clangdVersion: null } });
   });
 
   // ============================================================

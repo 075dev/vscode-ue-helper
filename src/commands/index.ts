@@ -88,7 +88,7 @@ export function activateCommands(
     ),
   );
   track('vscodeUEHelper.diagnoseProject', () =>
-    executeDiagnoseProject(logger, detection, workspace, clangdOps),
+    executeDiagnoseProject(config, logger, detection, workspace, clangdOps),
   );
   // [借鉴 Incanta/vscode-cpp-unreal 的 "Clear clangd Index"] 诊断 → 修复闭环:
   // diagnoseProject 只报告问题,本命令提供可执行的补救动作(清理 clangd 索引缓存)。

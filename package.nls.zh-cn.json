@@ -56,5 +56,9 @@
   "cmd.noLintNextLine.title": "屏蔽下一行的 clang-tidy (// NOLINTNEXTLINE)",
   "cmd.switchHeaderSource.title": "在源文件/头文件之间切换 (UE 惯例)",
   "view.controlPanel.name": "控制面板",
-  "view.projectExplorer.name": "项目目录"
+  "view.projectExplorer.name": "项目目录",
+  "taskDefinitions.taskKind.desc": "该任务执行的 UBT 动作：build、rebuild（-Rebuild）或 clean（-Clean）。",
+  "taskDefinitions.configuration.desc": "可选：覆盖 vscodeUEHelper.configuration（Debug / DebugGame / Development / Shipping / Test）。不填则使用当前设置。",
+  "taskDefinitions.target.desc": "可选：覆盖 vscodeUEHelper.target（Editor / Game / Server / Client）。不填则使用当前设置。",
+  "taskDefinitions.platform.desc": "可选：覆盖 vscodeUEHelper.platform（Win64）。不填则使用当前设置。"
 }

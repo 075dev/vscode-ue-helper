@@ -7,11 +7,16 @@
  *   invalidate 失效、launcher 排除、两个视图语义、findClangdShared 短路与退化链。
  */
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import * as path from 'node:path';
 import {
   ClangdLocator,
+  clearClangdVersionCache,
   findClangdShared,
+  getCachedClangdVersion,
+  parseClangdVersionOutput,
+  readClangdVersion,
+  resolveClangdVersion,
   type ClangdLocatorIo,
 } from '@clangd/locator/clangdLocator';
 
@@ -267,5 +272,147 @@ describe('findClangdShared — windowsSdk 共享查找', () => {
 
     // Then
     expect(result).toBeNull();
+  });
+});
+
+/**
+ * [clangd 实际版本 vs UE 推荐版本] 版本探测 / 解析 / 缓存
+ *
+ * 探测失败（超时、找不到可执行文件、输出不可解析）一律返回 null —— advisory 检查
+ * 据此 skip，绝不因为「读不到版本」把诊断打成失败。
+ */
+describe('clangd --version 探测', () => {
+  beforeEach(() => {
+    clearClangdVersionCache();
+  });
+
+  describe('parseClangdVersionOutput', () => {
+    it('标准输出 → major/minor/patch/raw', () => {
+      expect(parseClangdVersionOutput('clangd version 16.0.6')).toEqual({
+        raw: '16.0.6',
+        major: 16,
+        minor: 0,
+        patch: 6,
+      });
+    });
+
+    it('带发行版前缀与 URL 后缀 / InstalledDir 行 → 只取版本号', () => {
+      const ubuntu = parseClangdVersionOutput(
+        'Ubuntu clangd version 18.1.3 (https://github.com/llvm/llvm-project 1a1b2c3d)\nInstalledDir: /usr/bin',
+      );
+      expect(ubuntu).toEqual({ raw: '18.1.3', major: 18, minor: 1, patch: 3 });
+
+      const apple = parseClangdVersionOutput('Apple clangd version 15.0.0');
+      expect(apple).toEqual({ raw: '15.0.0', major: 15, minor: 0, patch: 0 });
+    });
+
+    it('空输出 / 只有 InstalledDir / 两段式版本 → null（不猜）', () => {
+      expect(parseClangdVersionOutput('')).toBeNull();
+      expect(parseClangdVersionOutput('InstalledDir: C:/Program Files/LLVM/bin')).toBeNull();
+      expect(parseClangdVersionOutput('clangd version 16.0')).toBeNull();
+      expect(parseClangdVersionOutput('some unrelated noise')).toBeNull();
+    });
+  });
+
+  describe('readClangdVersion', () => {
+    it('Given 正常版本输出 When 读取 Then 返回解析结果', async () => {
+      const { io } = makeIo({
+        versionStdout: 'clangd version 16.0.6\nInstalledDir: C:/llvm/bin\n',
+      });
+
+      await expect(readClangdVersion(CONFIG_CLANGD, io)).resolves.toEqual({
+        raw: '16.0.6',
+        major: 16,
+        minor: 0,
+        patch: 6,
+      });
+    });
+
+    it('Given 同一路径两次读取 When 读取 Then 只 spawn 一次（按路径缓存）', async () => {
+      const { io, calls } = makeIo({ versionStdout: 'clangd version 17.0.3\n' });
+
+      await readClangdVersion(CONFIG_CLANGD, io);
+      await readClangdVersion(CONFIG_CLANGD, io);
+
+      expect(calls.execFile).toBe(1);
+      expect(calls.execFileTimeouts).toEqual([5_000]);
+    });
+
+    it('Given 不同路径 When 读取 Then 各探测一次（缓存按路径隔离）', async () => {
+      const { io, calls } = makeIo({ versionStdout: 'clangd version 17.0.3\n' });
+
+      await readClangdVersion(CONFIG_CLANGD, io);
+      await readClangdVersion(WHERE_CLANGD, io);
+
+      expect(calls.execFile).toBe(2);
+    });
+
+    it('Given 空输出 When 读取 Then 返回 null 且不抛', async () => {
+      const { io } = makeIo({ versionStdout: '' });
+      await expect(readClangdVersion(CONFIG_CLANGD, io)).resolves.toBeNull();
+    });
+
+    it('Given 不可解析输出 When 读取 Then 返回 null 且不抛', async () => {
+      const { io } = makeIo({ versionStdout: 'clangd: unknown option --version\n' });
+      await expect(readClangdVersion(CONFIG_CLANGD, io)).resolves.toBeNull();
+    });
+
+    it('Given 子进程超时/失败 When 读取 Then 返回 null 且不抛', async () => {
+      const io: ClangdLocatorIo = {
+        execFile: () => Promise.reject(new Error('Command failed: ETIMEDOUT')),
+        fileExists: () => true,
+        envPath: undefined,
+        pathDelimiter: ';',
+        defaultSearchRoots: () => [],
+      };
+      await expect(readClangdVersion(CONFIG_CLANGD, io)).resolves.toBeNull();
+    });
+
+    it('Given 空路径 When 读取 Then 直接 null（不 spawn）', async () => {
+      const { io, calls } = makeIo({ versionStdout: 'clangd version 17.0.0\n' });
+      await expect(readClangdVersion('   ', io)).resolves.toBeNull();
+      expect(calls.execFile).toBe(0);
+    });
+
+    it('Given 探测成功 When 同步读缓存 Then 拿到路径与版本', async () => {
+      const { io } = makeIo({ versionStdout: 'clangd version 16.0.6\n' });
+      expect(getCachedClangdVersion()).toBeNull();
+
+      await readClangdVersion(CONFIG_CLANGD, io);
+
+      expect(getCachedClangdVersion()).toEqual({
+        path: CONFIG_CLANGD,
+        version: { raw: '16.0.6', major: 16, minor: 0, patch: 6 },
+      });
+    });
+
+    it('Given 解析失败 When 同步读缓存 Then 不缓存假的版本', async () => {
+      const { io } = makeIo({ versionStdout: 'garbage' });
+      await readClangdVersion(CONFIG_CLANGD, io);
+      expect(getCachedClangdVersion()).toBeNull();
+    });
+  });
+
+  describe('resolveClangdVersion', () => {
+    it('Given 显式配置的 clangd 存在 When 解析 Then 返回其版本', async () => {
+      const { io, calls } = makeIo({
+        existingPaths: [CONFIG_CLANGD],
+        versionStdout: 'clangd version 17.0.3\n',
+      });
+
+      await expect(resolveClangdVersion(CONFIG_CLANGD, undefined, io)).resolves.toEqual({
+        raw: '17.0.3',
+        major: 17,
+        minor: 0,
+        patch: 3,
+      });
+      expect(calls.execFile).toBe(1);
+    });
+
+    it('Given 找不到任何 clangd When 解析 Then 返回 null（不误报）', async () => {
+      const { io, calls } = makeIo({ existingPaths: [] });
+      await expect(resolveClangdVersion(undefined, undefined, io)).resolves.toBeNull();
+      expect(calls.execFile).toBe(1); // 仅 where 探测
+    });
   });
 });

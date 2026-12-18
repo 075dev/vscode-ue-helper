@@ -305,7 +305,6 @@ describe('UBTTaskProvider —— [D9] 接线真实 UBT 命令', () => {
       expect(resolved).toBeDefined();
       expect(innerCommand(resolved!)).toContain('-Clean');
     });
-
     it('未知 taskKind → undefined', () => {
       const provider = new UBTTaskProvider(makeWorkspace(), makeConfig());
       const resolved = provider.resolveTask({
@@ -338,6 +337,145 @@ describe('UBTTaskProvider —— [D9] 接线真实 UBT 命令', () => {
         definition: { type: 'ue', taskKind: 'build' },
       } as never);
       expect(resolved).toBeUndefined();
+    });
+  });
+
+  /**
+   * [taskDefinitions + resolveTask 参数覆盖]（参考 engine-link 的同类做法）
+   *
+   * `package.json#contributes.taskDefinitions` 声明 type=ue 的可用属性，
+   * 用户在 tasks.json 里可以只写 `{ type: 'ue', taskKind: 'build', configuration: 'Shipping' }`，
+   * 未提供的项沿用 `vscodeUEHelper.*` 当前设置。执行路径（cmd.exe / 环境变量 / 参数拼装）不变。
+   */
+  describe('taskDefinitions 参数覆盖', () => {
+    /** 从 resolved task 的 definition 取覆盖字段 */
+    function definitionOf(task: Task): Record<string, unknown> {
+      return task.definition;
+    }
+
+    it('provideTasks 的 definition 带 type=ue / taskKind，且不把当前配置烘进 definition', () => {
+      const provider = new UBTTaskProvider(makeWorkspace(), makeConfig());
+      for (const task of provideTasks(provider)) {
+        expect(definitionOf(task)['type']).toBe('ue');
+        expect(['build', 'rebuild', 'clean']).toContain(definitionOf(task)['taskKind']);
+        // 默认值必须来自实时 config —— 烘进 definition 会让配置变更后任务跑旧配置
+        expect(definitionOf(task)).not.toHaveProperty('configuration');
+        expect(definitionOf(task)).not.toHaveProperty('target');
+        expect(definitionOf(task)).not.toHaveProperty('platform');
+      }
+    });
+
+    it('definition.configuration 覆盖当前配置', () => {
+      const provider = new UBTTaskProvider(makeWorkspace(), makeConfig());
+      const resolved = provider.resolveTask({
+        name: 'ue-build-shipping',
+        definition: { type: 'ue', taskKind: 'build', configuration: 'Shipping' },
+      } as never);
+
+      const cmd = innerCommand(resolved!);
+      expect(cmd).toContain('Shipping');
+      expect(cmd).not.toContain('Development');
+      expect(definitionOf(resolved!)['configuration']).toBe('Shipping');
+    });
+
+    it('definition.target 覆盖当前 target（Game 不带 Editor 后缀）', () => {
+      const provider = new UBTTaskProvider(makeWorkspace(), makeConfig());
+      const resolved = provider.resolveTask({
+        name: 'ue-build-game',
+        definition: { type: 'ue', taskKind: 'build', target: 'Game' },
+      } as never);
+
+      const cmd = innerCommand(resolved!);
+      expect(cmd).toContain('MyGame');
+      expect(cmd).not.toContain('MyGameEditor');
+    });
+
+    it('definition.platform 覆盖当前 platform', () => {
+      const provider = new UBTTaskProvider(makeWorkspace(), makeConfig());
+      const resolved = provider.resolveTask({
+        name: 'ue-build-linux',
+        definition: { type: 'ue', taskKind: 'build', platform: 'Linux' },
+      } as never);
+
+      expect(innerCommand(resolved!)).toContain('Linux');
+    });
+
+    it('三个覆盖项可同时生效，且 mode 仍决定 -Rebuild / -Clean', () => {
+      const provider = new UBTTaskProvider(makeWorkspace(), makeConfig());
+      const resolved = provider.resolveTask({
+        name: 'ue-rebuild-shipping-game-linux',
+        definition: {
+          type: 'ue',
+          taskKind: 'rebuild',
+          configuration: 'Shipping',
+          target: 'Game',
+          platform: 'Linux',
+        },
+      } as never);
+
+      const cmd = innerCommand(resolved!);
+      expect(cmd).toContain('Shipping');
+      expect(cmd).toContain('Linux');
+      expect(cmd).toContain('-Rebuild');
+      expect(cmd).toContain('MyGame');
+      expect(cmd).not.toContain('MyGameEditor');
+    });
+
+    it('覆写值两端空白被裁掉；空白 / 非字符串视为未提供（回落 config 默认）', () => {
+      const provider = new UBTTaskProvider(makeWorkspace(), makeConfig());
+
+      const padded = provider.resolveTask({
+        name: 'ue-build',
+        definition: { type: 'ue', taskKind: 'build', configuration: '  Shipping  ' },
+      } as never);
+      expect(innerCommand(padded!)).toContain('Shipping');
+
+      const blank = provider.resolveTask({
+        name: 'ue-build',
+        definition: { type: 'ue', taskKind: 'build', configuration: '   ', platform: 42 },
+      } as never);
+      const cmd = innerCommand(blank!);
+      expect(cmd).toContain('Development');
+      expect(cmd).toContain('Win64');
+    });
+
+    it('任务名与 source 稳定：name = taskKind，source = UE Helper', () => {
+      const provider = new UBTTaskProvider(makeWorkspace(), makeConfig());
+      const resolved = provider.resolveTask({
+        name: 'ue-build-shipping',
+        definition: { type: 'ue', taskKind: 'build', configuration: 'Shipping' },
+      } as never);
+
+      expect(resolved!.name).toBe('build');
+      expect(resolved!.source).toBe('UE Helper');
+      expect(resolved!.definition['taskKind']).toBe('build');
+    });
+
+    it('未知 taskKind → undefined（不猜测执行哪个动作）', () => {
+      const provider = new UBTTaskProvider(makeWorkspace(), makeConfig());
+      for (const taskKind of ['nonsense', '', 'Build']) {
+        const resolved = provider.resolveTask({
+          name: 'whatever',
+          definition: { type: 'ue', taskKind },
+        } as never);
+        expect(resolved).toBeUndefined();
+      }
+    });
+
+    it('package.json#contributes.taskDefinitions 与实现对齐（type=ue + 四个属性）', async () => {
+      const pkg = (await import('../../../package.json')) as unknown as {
+        readonly contributes: {
+          readonly taskDefinitions?: readonly {
+            readonly type: string;
+            readonly properties?: Record<string, { readonly type?: string }>;
+          }[];
+        };
+      };
+      const def = pkg.contributes.taskDefinitions?.find((entry) => entry.type === 'ue');
+      expect(def).toBeDefined();
+      for (const key of ['taskKind', 'configuration', 'target', 'platform']) {
+        expect(def?.properties?.[key]?.type).toBe('string');
+      }
     });
   });
 });

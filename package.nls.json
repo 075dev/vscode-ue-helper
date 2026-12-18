@@ -56,5 +56,9 @@
   "cmd.noLintNextLine.title": "Suppress clang-tidy on Next Line (// NOLINTNEXTLINE)",
   "cmd.switchHeaderSource.title": "Switch Between Source/Header File (UE-aware)",
   "view.controlPanel.name": "Control Panel",
-  "view.projectExplorer.name": "Project Explorer"
+  "view.projectExplorer.name": "Project Explorer",
+  "taskDefinitions.taskKind.desc": "Which UBT action this task runs: build, rebuild (-Rebuild) or clean (-Clean).",
+  "taskDefinitions.configuration.desc": "Optional override for vscodeUEHelper.configuration (Debug / DebugGame / Development / Shipping / Test). Omit to use the current setting.",
+  "taskDefinitions.target.desc": "Optional override for vscodeUEHelper.target (Editor / Game / Server / Client). Omit to use the current setting.",
+  "taskDefinitions.platform.desc": "Optional override for vscodeUEHelper.platform (Win64). Omit to use the current setting."
 }
