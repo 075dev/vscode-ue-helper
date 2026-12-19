@@ -1,0 +1,50 @@
+# GitHub Release（仅 GitHub，不接 Marketplace / Open VSX）
+#
+# 触发：推送 v* tag。流水线依次跑质量门禁、打 win32-x64 VSIX、挂到对应
+# GitHub Release（自动生成 release notes）。
+#
+# 设计约束：
+#   - 不发布到 Marketplace —— 仓库不配置 VSCE_PAT，也不调用 `vsce publish`；
+#   - 打包用仓库已有的 vsce devDependency（npx 解析到 node_modules/.bin/vsce），
+#     不引入其他打包工具；
+#   - `npm run verify` 只做 typecheck / lint / coverage，不产出 out/，而
+#     package.json#main 指向 out/extension.js —— 因此打包前必须显式 build，
+#     否则 VSIX 缺入口文件（`npx vsce` 不会触发 npm 的 prepackage 生命周期）。
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: verify / package win32-x64 / publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify (typecheck → lint → coverage)
+        run: npm run verify
+
+      - name: Build extension
+        run: npm run build
+
+      - name: Package VSIX (win32-x64)
+        run: npx vsce package --target win32-x64 -o "vscode-ue-helper-${GITHUB_REF_NAME}.vsix"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: '*.vsix'
+          generate_release_notes: true
